@@ -89,18 +89,8 @@ namespace GemStore.Staff.Editor
             lampRenderer.sharedMaterial = idle;
             lampRenderer.shadowCastingMode = ShadowCastingMode.Off;
 
-            // "Call Staff" label standing behind the bell, facing the user
-            var canvasObject = new GameObject("Label", typeof(RectTransform));
-            canvasObject.transform.SetParent(root.transform, false);
-            canvasObject.transform.localPosition = new Vector3(0f, 0.085f, 0.03f);
-            var canvasRect = canvasObject.GetComponent<RectTransform>();
-            canvasRect.sizeDelta = new Vector2(400f, 100f);
-            canvasRect.localScale = Vector3.one * 0.0004f; // 16 x 4 cm
-            canvasObject.AddComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-            TMP_Text label = NewText("Text", canvasObject.transform, 64f, FontStyles.Bold, Gold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(400f, 100f));
-            label.text = "Call Staff";
-            canvasObject.layer = LayerMask.NameToLayer("UI");
-            label.gameObject.layer = canvasObject.layer;
+            // "Call Staff" sign standing behind the bell, readable from both sides
+            AddCallLabels(root.transform, walnut);
 
             var button = root.AddComponent<StaffCallButton>();
             var so = new SerializedObject(button);
@@ -222,11 +212,136 @@ namespace GemStore.Staff.Editor
             so.ApplyModifiedPropertiesWithoutUndo();
 
             SetLayerRecursive(canvasObject, uiLayer);
+            AddScreenBackFace(root.transform, placeholder, message);
 
             string path = PrefabFolder + "/StaffVideoPanel.prefab";
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             Object.DestroyImmediate(root);
             return prefab;
+        }
+
+        /// <summary>
+        /// Small walnut sign behind the bell with a "Call Staff" label on each face, so it never reads mirrored,
+        /// whichever side of the store the customer stands on. Replaces any label built before.
+        /// </summary>
+        private static void AddCallLabels(Transform root, Material signMaterial)
+        {
+            foreach (string old in new[] { "Label", "Label_Back", "LabelSign" })
+            {
+                Transform existing = root.Find(old);
+                if (existing != null)
+                {
+                    Object.DestroyImmediate(existing.gameObject);
+                }
+            }
+
+            const float signZ = 0.075f; // just behind the bell base (radius 6.5 cm)
+            GameObject sign = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            sign.name = "LabelSign";
+            sign.transform.SetParent(root, false);
+            sign.transform.localPosition = new Vector3(0f, 0.055f, signZ);
+            sign.transform.localScale = new Vector3(0.17f, 0.11f, 0.006f);
+            Object.DestroyImmediate(sign.GetComponent<Collider>());
+            var signRenderer = sign.GetComponent<MeshRenderer>();
+            signRenderer.sharedMaterial = signMaterial;
+            signRenderer.shadowCastingMode = ShadowCastingMode.Off;
+
+            NewCallLabel("Label", root, new Vector3(0f, 0.085f, signZ - 0.0035f), Quaternion.identity);
+            NewCallLabel("Label_Back", root, new Vector3(0f, 0.085f, signZ + 0.0035f), Quaternion.Euler(0f, 180f, 0f));
+        }
+
+        private static void NewCallLabel(string name, Transform root, Vector3 position, Quaternion rotation)
+        {
+            var canvasObject = new GameObject(name, typeof(RectTransform));
+            canvasObject.transform.SetParent(root, false);
+            canvasObject.transform.localPosition = position;
+            canvasObject.transform.localRotation = rotation;
+            var canvasRect = canvasObject.GetComponent<RectTransform>();
+            canvasRect.sizeDelta = new Vector2(400f, 100f);
+            canvasRect.localScale = Vector3.one * 0.0004f; // 16 x 4 cm
+            canvasObject.AddComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            TMP_Text label = NewText("Text", canvasObject.transform, 64f, FontStyles.Bold, Gold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(400f, 100f));
+            label.text = "Call Staff";
+            label.raycastTarget = false;
+            SetLayerRecursive(canvasObject, LayerMask.NameToLayer("UI"));
+        }
+
+        /// <summary>
+        /// Idle face on the back of the monitor (logo + the front's message), so the screen is never a plain black
+        /// rectangle from behind. Read-only: no raycaster, the call is controlled from the front and the bell.
+        /// </summary>
+        private static void AddScreenBackFace(Transform root, GameObject frontPlaceholder, TMP_Text frontMessage)
+        {
+            Transform existing = root.Find("BackFace");
+            if (existing != null)
+            {
+                Object.DestroyImmediate(existing.gameObject);
+            }
+
+            var canvasObject = new GameObject("BackFace", typeof(RectTransform));
+            canvasObject.transform.SetParent(root, false);
+            canvasObject.transform.localPosition = new Vector3(0f, 0f, 0.0325f); // just outside the back plate
+            canvasObject.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            var rect = canvasObject.GetComponent<RectTransform>();
+            rect.sizeDelta = new Vector2(PanelWidth, PanelHeight);
+            rect.localScale = Vector3.one * PanelScale;
+            canvasObject.AddComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+
+            Image background = NewImage("Background", canvasObject.transform, GemInfoPanelBuilder.GetOrCreateRoundedSprite(), new Color(0.04f, 0.05f, 0.09f, 1f));
+            Stretch(background.rectTransform);
+            background.raycastTarget = false;
+
+            Image diamond = NewImage("Diamond", canvasObject.transform, null, Gold);
+            Place(diamond.rectTransform, new Vector2(0f, 120f), new Vector2(56f, 56f));
+            diamond.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            diamond.raycastTarget = false;
+
+            TMP_Text logo = NewText("Logo", canvasObject.transform, 76f, FontStyles.Bold, Gold, TextAlignmentOptions.Center, new Vector2(0f, 20f), new Vector2(740f, 110f));
+            logo.text = "Bangmod Gems";
+            logo.raycastTarget = false;
+            Image accent = NewImage("AccentLine", canvasObject.transform, null, Gold);
+            Place(accent.rectTransform, new Vector2(0f, -45f), new Vector2(420f, 3f));
+            accent.raycastTarget = false;
+            TMP_Text message = NewText("Message", canvasObject.transform, 40f, FontStyles.Normal, White, TextAlignmentOptions.Center, new Vector2(0f, -100f), new Vector2(740f, 70f));
+            message.text = "Need help? Press Call Staff";
+            message.raycastTarget = false;
+            SetLayerRecursive(canvasObject, LayerMask.NameToLayer("UI"));
+
+            var backFace = root.gameObject.GetComponent<StaffPanelBackFace>();
+            if (backFace == null)
+            {
+                backFace = root.gameObject.AddComponent<StaffPanelBackFace>();
+            }
+
+            var so = new SerializedObject(backFace);
+            so.FindProperty("frontPlaceholder").objectReferenceValue = frontPlaceholder;
+            so.FindProperty("frontMessage").objectReferenceValue = frontMessage;
+            so.FindProperty("backMessage").objectReferenceValue = message;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>
+        /// Adds the two-sided "Call Staff" sign and the screen's back face to the existing prefabs without rebuilding
+        /// them, so the scene instances and the StaffCallController wiring stay as they are.
+        /// </summary>
+        [MenuItem("GemStore/Staff Call/Add Back Faces (sign + screen)")]
+        public static void PatchPrefabs()
+        {
+            string buttonPath = PrefabFolder + "/StaffCallButton.prefab";
+            GameObject button = PrefabUtility.LoadPrefabContents(buttonPath);
+            AddCallLabels(button.transform, LoadStore("Store_Walnut"));
+            PrefabUtility.SaveAsPrefabAsset(button, buttonPath);
+            PrefabUtility.UnloadPrefabContents(button);
+
+            string panelPath = PrefabFolder + "/StaffVideoPanel.prefab";
+            GameObject panel = PrefabUtility.LoadPrefabContents(panelPath);
+            Transform placeholder = panel.transform.Find("Canvas/VideoArea/Placeholder");
+            TMP_Text message = placeholder != null ? placeholder.Find("Message")?.GetComponent<TMP_Text>() : null;
+            AddScreenBackFace(panel.transform, placeholder != null ? placeholder.gameObject : null, message);
+            PrefabUtility.SaveAsPrefabAsset(panel, panelPath);
+            PrefabUtility.UnloadPrefabContents(panel);
+            AssetDatabase.SaveAssets();
+            Debug.Log("GemStore: staff sign and screen back faces added.");
         }
 
         // ------------------------------------------------------------------------------------------------------

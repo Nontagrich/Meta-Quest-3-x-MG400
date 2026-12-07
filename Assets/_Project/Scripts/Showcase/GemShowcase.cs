@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GemStore.Showcase
 {
@@ -22,18 +24,34 @@ namespace GemStore.Showcase
         [SerializeField, Tooltip("Info panel prefab. One shared panel is created at Start if the scene has none.")]
         private GemInfoPanel infoPanelPrefab;
 
+        private const float DimFactor = 0.55f;
+        private const float TagCanvasWidth = 240f;
+        private const float TagCanvasHeight = 100f;
+        private const float TagCanvasScale = 0.00025f; // -> 6 x 2.5 cm plate
+
         private readonly GemItem[] spawned = new GemItem[SlotCount];
+        private readonly GameObject[] soldTags = new GameObject[SlotCount];
+        private readonly MeshRenderer[] pedestalRenderers = new MeshRenderer[SlotCount];
+        private readonly Color[] pedestalOriginalColor = new Color[SlotCount];
+        private readonly bool[] pedestalColorCached = new bool[SlotCount];
 
         private static readonly List<GemShowcase> Active = new List<GemShowcase>();
 
         private void OnEnable()
         {
             Active.Add(this);
+            StockManager.Instance.OnGemSold += HandleGemSold;
+            StockManager.Instance.OnReset += Populate;
         }
 
         private void OnDisable()
         {
             Active.Remove(this);
+            if (StockManager.HasInstance)
+            {
+                StockManager.Instance.OnGemSold -= HandleGemSold;
+                StockManager.Instance.OnReset -= Populate;
+            }
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -111,6 +129,16 @@ namespace GemStore.Showcase
                     continue;
                 }
 
+                if (StockManager.Instance.IsSold(data))
+                {
+                    ShowSoldTag(i, slot); // real gem is gone: empty pedestal, no spawn
+                    SetPedestalDim(i, true);
+                    continue;
+                }
+
+                HideSoldTag(i);
+                SetPedestalDim(i, false);
+
                 GemItem prefab = data.Shape == GemShape.Round ? roundPrefab : emeraldPrefab;
                 if (prefab == null)
                 {
@@ -146,6 +174,138 @@ namespace GemStore.Showcase
                     spawned[i] = null;
                 }
             }
+        }
+
+        /// <summary>A gem was just marked sold: remove it from its slot at once (no full re-populate, so other held gems are untouched).</summary>
+        private void HandleGemSold(GemData gem)
+        {
+            for (int i = 0; i < gems.Length; i++)
+            {
+                if (gems[i] != gem)
+                {
+                    continue;
+                }
+
+                if (spawned[i] != null)
+                {
+                    Destroy(spawned[i].gameObject);
+                    spawned[i] = null;
+                }
+
+                ShowSoldTag(i, i < slots.Length ? slots[i] : null);
+                SetPedestalDim(i, true);
+                break;
+            }
+        }
+
+        private void ShowSoldTag(int index, Transform slot)
+        {
+            GameObject tag = EnsureSoldTag(index, slot);
+            if (tag != null)
+            {
+                tag.SetActive(true);
+            }
+        }
+
+        private void HideSoldTag(int index)
+        {
+            if (soldTags[index] != null)
+            {
+                soldTags[index].SetActive(false);
+            }
+        }
+
+        /// <summary>Small 6 x 2.5 cm World Space plate ("SOLD" in white on dark red), just in front of the empty pedestal.</summary>
+        private GameObject EnsureSoldTag(int index, Transform slot)
+        {
+            if (soldTags[index] != null)
+            {
+                return soldTags[index];
+            }
+
+            if (slot == null)
+            {
+                return null;
+            }
+
+            var root = new GameObject("SoldTag", typeof(RectTransform));
+            root.transform.SetParent(slot, false);
+            root.transform.localPosition = new Vector3(0f, -0.02f, -0.045f); // slightly in front of the pedestal, facing the customer
+            root.transform.localRotation = Quaternion.identity;
+
+            var rect = root.GetComponent<RectTransform>();
+            rect.sizeDelta = new Vector2(TagCanvasWidth, TagCanvasHeight);
+            rect.localScale = Vector3.one * TagCanvasScale;
+
+            var canvas = root.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+
+            var background = new GameObject("Background", typeof(RectTransform));
+            background.transform.SetParent(root.transform, false);
+            RectTransform bgRect = background.GetComponent<RectTransform>();
+            bgRect.anchorMin = Vector2.zero;
+            bgRect.anchorMax = Vector2.one;
+            bgRect.offsetMin = Vector2.zero;
+            bgRect.offsetMax = Vector2.zero;
+            Image background0 = background.AddComponent<Image>();
+            background0.color = new Color(0.42f, 0.05f, 0.07f);
+            background0.raycastTarget = false;
+
+            var label = new GameObject("Label", typeof(RectTransform));
+            label.transform.SetParent(root.transform, false);
+            RectTransform labelRect = label.GetComponent<RectTransform>();
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = new Vector2(6f, 4f);
+            labelRect.offsetMax = new Vector2(-6f, -4f);
+            TextMeshProUGUI text = label.AddComponent<TextMeshProUGUI>();
+            text.text = "SOLD";
+            text.fontStyle = FontStyles.Bold;
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 20f;
+            text.fontSizeMax = 52f;
+            text.alignment = TextAlignmentOptions.Center;
+            text.color = Color.white;
+            text.raycastTarget = false;
+
+            soldTags[index] = root;
+            return root;
+        }
+
+        private MeshRenderer GetPedestalRenderer(int index)
+        {
+            if (pedestalRenderers[index] != null)
+            {
+                return pedestalRenderers[index];
+            }
+
+            Transform pedestal = transform.Find($"Pedestals/Pedestal_{index}");
+            if (pedestal == null)
+            {
+                return null;
+            }
+
+            pedestalRenderers[index] = pedestal.GetComponent<MeshRenderer>();
+            return pedestalRenderers[index];
+        }
+
+        /// <summary>Dims (or restores) just this one pedestal via its own material instance; the shared pedestal material is never touched.</summary>
+        private void SetPedestalDim(int index, bool dim)
+        {
+            MeshRenderer renderer = GetPedestalRenderer(index);
+            if (renderer == null)
+            {
+                return;
+            }
+
+            if (!pedestalColorCached[index])
+            {
+                pedestalOriginalColor[index] = renderer.sharedMaterial.color;
+                pedestalColorCached[index] = true;
+            }
+
+            Color baseColor = pedestalOriginalColor[index];
+            renderer.material.color = dim ? new Color(baseColor.r * DimFactor, baseColor.g * DimFactor, baseColor.b * DimFactor, baseColor.a) : baseColor;
         }
     }
 }

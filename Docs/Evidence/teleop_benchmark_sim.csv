@@ -1,0 +1,13 @@
+variant,trajectory,ok,detail,lag_ms,peak_error_mm,overshoot_mm,avg_speed_mm_s,movl_count_approx,alarm
+live40,step,True,,1716.0,100.0,0.0,33.3,60,False
+live40,sine,True,,,22.5,0.0,45.2,80,False
+live40,square,True,,613.0,142.6,12.0,48.0,250,False
+live40,zstep,True,,353.0,50.0,0.0,16.7,60,False
+live60,step,True,,1560.0,100.0,0.0,33.3,60,False
+live60,sine,True,,,17.0,0.0,45.7,80,False
+live60,square,True,,410.0,138.0,12.0,48.0,250,False
+live60,zstep,True,,259.0,50.0,0.0,16.7,60,False
+live80,step,True,,1403.0,100.0,0.0,33.3,60,False
+live80,sine,True,,,17.5,0.0,44.8,80,False
+live80,square,True,,363.0,138.0,14.9,48.0,250,False
+live80,zstep,True,,260.0,50.0,0.0,16.7,60,False

@@ -1,0 +1,1463 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using GemStore.Network;
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using UnityEngine.XR;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
+using UnityEngine.XR.Interaction.Toolkit.UI;
+
+namespace GemStore.Teleop
+{
+    /// <summary>The five screens of the Maintenance mode, in order.</summary>
+    public enum MaintStep
+    {
+        Connect,      // host:port, Retry; auto-advance once the robot answers
+        Hand,         // left or right hand (remembered)
+        MoveToStart,  // lift straight up to safe_z (and across at safe_z if outside the boundary); "Arrived" only when
+                      // the server reports done AND a fresh pose shows the arm stopped there. "Skip" if already there
+        Nozzle,       // touch the nozzle tip and press the hand button -> the anchor pair. The arm does not move here
+        Control       // clutch control, suction toggle
+    }
+
+    /// <summary>Progress of the MOVE TO START step.</summary>
+    public enum StartPhase
+    {
+        Idle,       // waiting for the user to press Move to start (or Skip)
+        Moving,     // move_to_start sent, no reply yet
+        Verifying,  // the server said move_to_start_done; waiting for a fresh pose that shows the arm stopped at safe_z
+        Arrived     // verified: the arm is at the start position
+    }
+
+    /// <summary>
+    /// Maintenance mode (Meta Quest, passthrough): steer the MG400 by hand, in the real room.
+    ///   CONNECT -> CHOOSE HAND -> MOVE TO START -> SET NOZZLE POINT -> REAL-TIME CONTROL (clutch) + SUCTION TOGGLE
+    /// The arm moves on its own only in MOVE TO START, and only when the user presses "Move to start" (straight up to
+    /// safe_z, never down). Setting the nozzle point never moves the arm.
+    /// The chosen hand does everything: its primary button (A right / X left) is the clutch, its trigger or grip
+    /// toggles the suction, the secondary button of either hand (B / Y) is the E-STOP. The other hand only pokes buttons.
+    /// Control is relative ("clutch"): while the button is held the arm copies the hand 1:1 from where both were when
+    /// the button went down, through <see cref="AxisMap"/>. Release = the arm stops. All limits are enforced by the
+    /// server (RobotControl/robot_server.py), this app only shows them.
+    /// </summary>
+    [DefaultExecutionOrder(50)]
+    public class MaintenanceFlow : MonoBehaviour
+    {
+        // ---- JSON shapes (JsonUtility) ----------------------------------------------------------------------
+        [Serializable] private class ConfigMsg { public float table_z, safe_z, hover_z, z_low; public string mode, version, requestId; }
+        [Serializable] private class PoseMsg { public float x, y, z, r; public int mode, age_ms = -1; public bool moving, grip, following; public string requestId; }
+        [Serializable] private class EStopStateMsg { public bool active; public string source; }
+        [Serializable] private class TeleopStateMsg { public bool following, clamped; public float x, y, z; public string reason; }
+        [Serializable] private class GripStateMsg { public bool on; public string requestId; }
+        [Serializable] private class ErrorMsg { public string cmd, reason, requestId; }
+        [Serializable] private class MoveToStartMsg { public float x, y, z; public string requestId; }
+
+        // ---- test hooks (Play Mode tests drive the flow with these; null = real input) -----------------------
+        public static Func<bool> PrimaryOverride, SuctionOverride, EStopOverride;
+        public static Func<Vector3> TipOverride;      // controller tip, world space
+        public static Func<bool> TrackedOverride;     // false = the controller lost tracking
+        public static Func<bool> RayOverUiOverride;   // true = the chosen hand's ray points at a panel
+
+        public static MaintenanceFlow Instance { get; private set; }
+
+        // ---- public state (panel, tests) --------------------------------------------------------------------
+        public MaintStep Step { get; private set; } = MaintStep.Connect;
+        public MaintHand Hand { get; private set; } = MaintHand.None;
+        public AxisMap Map { get; private set; } = AxisMap.Default;
+        public bool EStopActive { get; private set; }
+        public bool Clamped { get; private set; }
+        public bool Following { get; private set; }
+        public bool SuctionOn { get; private set; }
+        public bool HaveAnchor { get; private set; }
+        public Vector3 RobotPoseMm => robotPose;
+        public Vector3 TargetMm => targetRobot;
+        public string Message => statusText != null ? statusText.text : string.Empty;
+        public string Title => titleText != null ? titleText.text : string.Empty;
+
+        /// <summary>The last teleop_state / grip_state / cmd_error the server sent, for the panel and for tests
+        /// ("nothing happens" diagnosis: if this never changes, no reply is coming back at all).</summary>
+        public string LastReply { get; private set; } = "(no reply yet)";
+
+        /// <summary>"sim" / "armed" / "fake" / "dry-run" from the server's config (shown on the panel).</summary>
+        public string ServerMode { get; private set; } = "?";
+
+        /// <summary>Maintenance boundary from get_config: the 15 mm inset the server clamps into, and the taught one.</summary>
+        public List<Vector2> BoundaryInset { get; private set; }
+        public List<Vector2> BoundaryRaw { get; private set; }
+        public float TableZ => tableZ;
+        public float SafeZ => safeZ;
+
+        // for the Editor robot ghost
+        public Vector3 NozzleAnchorTracking => handAnchor;
+        public Vector3 NozzleAnchorRobotMm => robotAnchor;
+        public float AnchorYaw => anchorYaw;
+        public bool ClutchActive => clutchHeld;
+        public Vector3 ClutchHandStartTracking => handStart;
+        public Vector3 ClutchRobotStartMm => robotStart;
+        public Transform TrackingSpace => tracking;
+        public bool PrimaryDown => clutchGate.Down;
+
+        // ---- robot facts -------------------------------------------------------------------------------------
+        private float tableZ = -19.6f, safeZ = 160f;
+        private bool haveConfig;
+
+        // ---- link + pose --------------------------------------------------------------------------------------
+        private RobotLink link;
+        private Vector3 robotPose;
+        private int poseAgeMs = -1;
+        private bool havePose, poseMoving;
+        private float poseTime = -99f;
+        private bool wasConnected;
+        private float nextConfigRequest;
+        private string pendingPoseId;
+        private float pendingPoseDeadline;
+        private bool waitingPose;
+
+        // ---- anchors (step 4) ---------------------------------------------------------------------------------
+        private Vector3 handAnchor;       // tracking space, metres
+        private Vector3 robotAnchor;      // robot mm
+        private float anchorYaw;          // head yaw (degrees) when the nozzle point was set
+        private float captureStart = -1f;
+        private readonly List<Vector3> samples = new List<Vector3>();
+        private Vector3 pendingTip;
+
+        // ---- clutch (step 5) ----------------------------------------------------------------------------------
+        private bool clutchHeld;
+        private readonly ClutchGate clutchGate = new ClutchGate();
+        private readonly ClutchGate nozzleGate = new ClutchGate();
+        private Vector3 handStart, robotStart;
+        private Vector3 targetRobot;
+        private float nextTeleop;
+        private int seq;
+        private bool followSent;
+        private float lostSince = -1f;
+
+        // ---- suction (steps 6/7) -------------------------------------------------------------------------------
+        private readonly Debounce suctionDebounce = new Debounce(2f);   // minimum cooldown between suction toggles
+        private bool suctionBusy;
+        private string suctionId;
+
+        // ---- move to start ---------------------------------------------------------------------------------------
+        public bool MovingToStart { get; private set; }
+        public StartPhase StartState { get; private set; } = StartPhase.Idle;
+        /// <summary>The arm is at the start position right now (fresh pose, still, safe_z, inside the inset boundary).</summary>
+        public bool AtStartNow => StartPosition.AtStart(robotPose, poseMoving, PoseFresh, safeZ, BoundaryInset);
+        private string moveToStartId;
+        private float startDoneTime = -1f;
+        private string startButtonsKey;
+
+        // ---- inputs --------------------------------------------------------------------------------------------
+        // leftPrimaryAction/rightPrimaryAction are per-hand (not rebuilt on hand change, unlike suctionAction):
+        // PrimaryHeld() reads whichever matches the chosen Hand, and each ray's own uiPressInput is rebound to its
+        // OWN hand's action (see RebindUiPress) so a controller's A/X clicks UI only through ITS OWN ray.
+        // leftUiClickAction/rightUiClickAction are separate CLONES of the same binding, used ONLY by the ray's
+        // uiPressInput - never shared with leftPrimaryAction/rightPrimaryAction: anything XRI does to the ray's own
+        // readers (enable/disable) can never touch the action PrimaryHeld() reads. The ray is never disabled by this
+        // flow any more (that was the "one teleop, then enable:false" bug); a UI click cannot start the follow
+        // because ClutchGate ignores a press that started over a panel.
+        // [NonSerialized]: InputAction is a [Serializable] class, and Unity's Editor serializer filled these fields with
+        // EMPTY actions (no name, 0 bindings) before Start, so "if (leftPrimaryAction == null)" skipped building them
+        // and the real A/X button never reached the clutch (found by the Play Mode self-test). Built once, by flag.
+        [NonSerialized] private InputAction leftPrimaryAction, rightPrimaryAction, leftUiClickAction, rightUiClickAction, suctionAction, estopAction;
+        [NonSerialized] private bool primaryActionsBuilt;
+        private bool estopEdge;
+        private Transform leftAnchorT, rightAnchorT, leftTip, rightTip;
+        private NearFarInteractor leftRay, rightRay;
+        private bool leftRayOverUi, rightRayOverUi;
+        private bool leftRayUiRebound, rightRayUiRebound;
+        private float nextFindParts;
+        private Transform tracking;
+
+        // ---- UI -------------------------------------------------------------------------------------------------
+        private RectTransform panel, bannerRoot, badgeRoot;
+        private TMP_Text titleText, bodyText, statusText;
+        private readonly Button[] buttons = new Button[3];
+        private readonly TMP_Text[] buttonTexts = new TMP_Text[3];
+        private readonly Action[] actions = new Action[3];
+        private Button exitButton, backButton, estopButton;
+        private TMP_InputField addressInput;
+        private bool addressInit;
+        private GameObject tipSphere, nozzleSphere;
+        private float panelYaw;
+        private bool panelYawInit;
+        private float noticeUntil;
+
+        // =========================================================================================================
+        // Lifecycle
+        // =========================================================================================================
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Instance = null;
+            PrimaryOverride = SuctionOverride = EStopOverride = TrackedOverride = RayOverUiOverride = null;
+            TipOverride = null;
+        }
+
+        private void Awake() => Instance = this;
+
+        private static void Safe(Action step)
+        {
+            try { step(); }
+            catch (Exception exception) { Debug.LogException(exception); }
+        }
+
+        private void Start()
+        {
+            Debug.Log("[Maintenance] " + BuildStamp.Text);
+            Hand = MaintPrefs.Hand;
+            Map = MaintPrefs.Map;
+            Safe(FindParts);
+            Safe(BuildPanel);
+            Safe(BuildBanner);
+            Safe(BuildBadge);
+            Safe(BuildVisuals);
+            Safe(RebuildActions);
+            if (RobotLink.Instance != null) Attach();
+            Step = MaintStep.Connect;
+            Refresh();
+#if UNITY_EDITOR
+            if (GetComponent<MaintenanceEditorOverlay>() == null) gameObject.AddComponent<MaintenanceEditorOverlay>();
+            if (UnityEditor.SessionState.GetBool("GemStore.SelfTest", false))
+            {
+                UnityEditor.SessionState.SetBool("GemStore.SelfTest", false);
+                EditorTools.MaintenanceSelfTest.Begin();
+            }
+#endif
+        }
+
+        private bool quitting;
+
+        private void OnApplicationQuit() => quitting = true;
+
+        private void OnDestroy()
+        {
+            StopFollow("scene closed");
+            Detach();
+            DisposeActions();
+            if (Instance == this) Instance = null;
+            // while the app (or Play Mode) is shutting down Unity destroys everything itself; destroying our canvases
+            // here as well makes XRI's TrackedDeviceGraphicRaycaster throw in its own OnDisable
+            if (quitting) return;
+            foreach (GameObject go in new[] { tipSphere, nozzleSphere,
+                                              panel != null ? panel.gameObject : null,
+                                              bannerRoot != null ? bannerRoot.gameObject : null,
+                                              badgeRoot != null ? badgeRoot.gameObject : null })
+            {
+                if (go != null) Destroy(go);
+            }
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) StopFollow("the app lost focus");
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) StopFollow("the app was paused");
+        }
+
+        private void Attach()
+        {
+            link = RobotLink.Instance;
+            if (link == null) return;
+            link.OnMessage += HandleMessage;
+            link.OnConnectionChanged += HandleConnection;
+        }
+
+        private void Detach()
+        {
+            if (link == null) return;
+            link.OnMessage -= HandleMessage;
+            link.OnConnectionChanged -= HandleConnection;
+            link = null;
+        }
+
+        // =========================================================================================================
+        // Input
+        // =========================================================================================================
+
+        private static InputAction MakeAction(string name, params string[] bindings)
+        {
+            var action = new InputAction(name, InputActionType.Button);
+            foreach (string b in bindings) action.AddBinding(b);
+            return action;
+        }
+
+        /// <summary>leftPrimaryAction/rightPrimaryAction are built once (not hand-dependent) and live for the whole
+        /// scene, since each ray's uiPressInput is bound to its own one. suctionAction/estopAction depend on the
+        /// chosen hand (suction) or not at all (E-STOP, both hands already), so they alone are rebuilt here.</summary>
+        private void RebuildActions()
+        {
+            if (!primaryActionsBuilt)
+            {
+                primaryActionsBuilt = true;
+                leftPrimaryAction = MakeAction("MaintPrimaryLeft", "<XRController>{LeftHand}/primaryButton", "<Keyboard>/n");
+                rightPrimaryAction = MakeAction("MaintPrimaryRight", "<XRController>{RightHand}/primaryButton", "<Keyboard>/n");
+                leftPrimaryAction.Enable();
+                rightPrimaryAction.Enable();
+
+                // separate clones for the rays' uiPressInput - never the same instance as leftPrimaryAction/
+                // rightPrimaryAction, so XRI enabling/disabling the ray's own button readers can't touch the
+                // action PrimaryHeld() reads for the clutch.
+                leftUiClickAction = MakeAction("MaintUiClickLeft", "<XRController>{LeftHand}/primaryButton", "<Keyboard>/n");
+                rightUiClickAction = MakeAction("MaintUiClickRight", "<XRController>{RightHand}/primaryButton", "<Keyboard>/n");
+                leftUiClickAction.Enable();
+                rightUiClickAction.Enable();
+            }
+
+            DisposeHandActions();
+            string side = Hand == MaintHand.Left ? "LeftHand" : "RightHand";
+            suctionAction = MakeAction("MaintSuction", "<XRController>{" + side + "}/triggerPressed", "<XRController>{" + side + "}/gripPressed", "<Keyboard>/g");
+            estopAction = MakeAction("MaintEStop", "<XRController>{RightHand}/secondaryButton", "<XRController>{LeftHand}/secondaryButton", "<Keyboard>/b");
+            estopAction.performed += OnEStopPerformed;
+            suctionAction.Enable();
+            estopAction.Enable();
+        }
+
+        private void OnEStopPerformed(InputAction.CallbackContext _) => estopEdge = true;
+
+        private void DisposeHandActions()
+        {
+            if (estopAction != null) estopAction.performed -= OnEStopPerformed;
+            foreach (InputAction a in new[] { suctionAction, estopAction })
+            {
+                if (a == null) continue;
+                a.Disable();
+                a.Dispose();
+            }
+
+            suctionAction = estopAction = null;
+        }
+
+        private void DisposeActions()
+        {
+            DisposeHandActions();
+            foreach (InputAction a in new[] { leftPrimaryAction, rightPrimaryAction, leftUiClickAction, rightUiClickAction })
+            {
+                if (a == null) continue;
+                a.Disable();
+                a.Dispose();
+            }
+
+            leftPrimaryAction = rightPrimaryAction = leftUiClickAction = rightUiClickAction = null;
+            primaryActionsBuilt = false;
+        }
+
+        /// <summary>The chosen hand's A / X. Read from TWO independent sources and OR-ed: the Input System action
+        /// (also fed by the XR Interaction Simulator and the N key in the Editor) and the raw XR device button
+        /// (UnityEngine.XR, the OpenXR controller itself). Neither depends on the ray being enabled, so nothing the
+        /// UI does can make a held button read "up". (The old code disabled the ray while the clutch was held.)</summary>
+        /// <summary>Diagnosis line for the A/X input (Editor debug panel, logcat on a "button does nothing" report).</summary>
+        public string PrimaryInputDebug()
+        {
+            InputAction a = Hand == MaintHand.Left ? leftPrimaryAction : rightPrimaryAction;
+            UnityEngine.XR.InputDevice device = HandDevice();
+            bool raw = device.isValid && device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool pressed) && pressed;
+            return "action " + (a == null ? "null" : (a.enabled ? "enabled" : "DISABLED") + " pressed=" + a.IsPressed() + " controls=" + a.controls.Count)
+                   + "; xr device " + (device.isValid ? device.name + " pressed=" + raw : "none") + "; override " + (PrimaryOverride != null);
+        }
+
+        private int primaryReenabled;
+
+        /// <summary>Something outside this flow can disable our standalone InputActions (seen in Play Mode: the A/X
+        /// action read DISABLED with 0 controls, so holding A did nothing). Re-enable every frame and say so once.</summary>
+        private void KeepActionsEnabled()
+        {
+            InputAction[] all = { leftPrimaryAction, rightPrimaryAction, leftUiClickAction, rightUiClickAction, suctionAction, estopAction };
+            string[] names = { "leftPrimary", "rightPrimary", "leftUiClick", "rightUiClick", "suction", "estop" };
+            for (int i = 0; i < all.Length; i++)
+            {
+                InputAction a = all[i];
+                if (a == null || a.enabled) continue;
+                if (primaryReenabled++ < 8)
+                    Debug.LogWarning("[Maintenance] input action " + names[i] + " ('" + a.name + "', " + a.bindings.Count + " bindings) was DISABLED by something else (frame "
+                                     + Time.frameCount + ", step " + Step + ") - re-enabling");
+                a.Enable();
+            }
+        }
+
+        private bool PrimaryHeld()
+        {
+            if (PrimaryOverride != null) return PrimaryOverride();
+            InputAction a = Hand == MaintHand.Left ? leftPrimaryAction : rightPrimaryAction;
+            bool action = a != null && a.IsPressed();
+            UnityEngine.XR.InputDevice device = HandDevice();
+            bool raw = device.isValid && device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool pressed) && pressed;
+            return action || raw;
+        }
+
+        /// <summary>Is the chosen hand's own ray currently hovering a Maintenance panel? Used to keep a press that
+        /// started on UI from also starting the clutch, and to stop a press over UI from toggling suction.</summary>
+        private bool ChosenRayOverUi() => RayOverUiOverride != null ? RayOverUiOverride() : Hand == MaintHand.Left ? leftRayOverUi : rightRayOverUi;
+
+        /// <summary>Rebinds a ray's UI click away from its (XRI-default) select/trigger input to the given hand's
+        /// own primary button (A right / X left), so clicking a panel never also fires the trigger/grip suction
+        /// toggle. Poking (XRPokeInteractor) is untouched: it clicks UI by physical touch, not by this input.</summary>
+        private static void RebindUiPress(NearFarInteractor ray, InputAction primary)
+        {
+            var reader = new XRInputButtonReader("MaintUIPress", null, false, XRInputButtonReader.InputSourceMode.InputAction);
+            reader.inputActionPerformed = primary;
+            reader.inputActionValue = primary;
+            reader.EnableDirectActionIfModeUsed();
+            ray.uiPressInput = reader;
+        }
+
+        private bool SuctionHeld() => SuctionOverride != null ? SuctionOverride() : suctionAction != null && suctionAction.IsPressed();
+
+        /// <summary>Is the chosen controller tracked? Lost tracking stops the arm (0.5 s watchdog).</summary>
+        private bool HandTracked()
+        {
+            if (TrackedOverride != null) return TrackedOverride();
+            UnityEngine.XR.InputDevice device = HandDevice();
+            if (!device.isValid) return Application.isEditor;   // Editor without a headset: do not fight the simulator
+            return device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool tracked) && tracked;
+        }
+
+        private UnityEngine.XR.InputDevice HandDevice() =>
+            InputDevices.GetDeviceAtXRNode(Hand == MaintHand.Left ? XRNode.LeftHand : XRNode.RightHand);
+
+        private void Pulse(float amplitude = 0.4f, float duration = 0.08f)
+        {
+            UnityEngine.XR.InputDevice device = HandDevice();
+            if (device.isValid && device.TryGetHapticCapabilities(out HapticCapabilities caps) && caps.supportsImpulse)
+                device.SendHapticImpulse(0u, amplitude, duration);
+        }
+
+        private Transform HandAnchorTransform => Hand == MaintHand.Left ? leftAnchorT : rightAnchorT;
+
+        private Transform HandTipTransform => Hand == MaintHand.Left ? leftTip : rightTip;
+
+        /// <summary>Controller tip in world space: the poke point plus the saved forward offset.</summary>
+        public Vector3 TipWorld()
+        {
+            if (TipOverride != null) return TipOverride();
+            Transform t = HandTipTransform;
+            if (t != null) return t.TransformPoint(new Vector3(0f, 0f, MaintPrefs.TipForwardMm * 0.001f));
+            Camera cam = Camera.main;
+            return cam != null ? cam.transform.position + cam.transform.forward * 0.4f : Vector3.zero;
+        }
+
+        private Vector3 ToTracking(Vector3 world) => tracking != null ? tracking.InverseTransformPoint(world) : world;
+
+        private Vector3 ToWorld(Vector3 local) => tracking != null ? tracking.TransformPoint(local) : local;
+
+        private float HeadYaw()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return 0f;
+            Vector3 f = tracking != null ? tracking.InverseTransformDirection(cam.transform.forward) : cam.transform.forward;
+            return Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+        }
+
+        private void FindParts()
+        {
+            if (tracking == null)
+            {
+                Camera cam = Camera.main;
+                if (cam != null) tracking = cam.transform.parent != null ? cam.transform.parent : cam.transform;
+            }
+
+            if ((leftTip != null && rightTip != null && leftRay != null && rightRay != null && leftRayUiRebound && rightRayUiRebound)
+                || Time.unscaledTime < nextFindParts) return;
+            nextFindParts = Time.unscaledTime + 1f;
+            foreach (NearFarInteractor nf in FindObjectsByType<NearFarInteractor>(FindObjectsInactive.Include))
+            {
+                string parent = nf.transform.parent != null ? nf.transform.parent.name : string.Empty;
+                if (parent.StartsWith("Right")) { rightRay = nf; rightAnchorT = nf.transform.parent; }
+                else if (parent.StartsWith("Left")) { leftRay = nf; leftAnchorT = nf.transform.parent; }
+            }
+
+            if (!rightRayUiRebound && rightRay != null && rightUiClickAction != null)
+            {
+                RebindUiPress(rightRay, rightUiClickAction);
+                rightRay.uiHoverEntered.AddListener(_ => rightRayOverUi = true);
+                rightRay.uiHoverExited.AddListener(_ => rightRayOverUi = false);
+                rightRayUiRebound = true;
+            }
+
+            if (!leftRayUiRebound && leftRay != null && leftUiClickAction != null)
+            {
+                RebindUiPress(leftRay, leftUiClickAction);
+                leftRay.uiHoverEntered.AddListener(_ => leftRayOverUi = true);
+                leftRay.uiHoverExited.AddListener(_ => leftRayOverUi = false);
+                leftRayUiRebound = true;
+            }
+
+            foreach (XRPokeInteractor poke in FindObjectsByType<XRPokeInteractor>(FindObjectsInactive.Include))
+            {
+                string parent = poke.transform.parent != null ? poke.transform.parent.name : string.Empty;
+                Transform point = poke.attachTransform != null ? poke.attachTransform : poke.transform;
+                if (parent.StartsWith("Right")) rightTip = point;
+                else if (parent.StartsWith("Left")) leftTip = point;
+            }
+
+            if (rightTip == null) rightTip = rightAnchorT;
+            if (leftTip == null) leftTip = leftAnchorT;
+        }
+
+        // =========================================================================================================
+        // Link messages
+        // =========================================================================================================
+
+        private void HandleConnection(bool up)
+        {
+            if (up)
+            {
+                nextConfigRequest = 0f;
+                return;
+            }
+
+            followSent = false;
+            Following = false;
+            Clamped = false;
+            haveConfig = false;
+            waitingPose = false;
+            captureStart = -1f;
+            suctionBusy = false;   // a reply in flight when the link drops would otherwise never clear and lock out every later suction press
+            MovingToStart = false;
+            // after a reconnect the flow goes Connect -> MOVE TO START (AfterConnect): the arm position is unknown
+            StartState = StartPhase.Idle;
+            HaveAnchor = false;
+            if (Step != MaintStep.Connect)
+            {
+                Step = MaintStep.Connect;
+                Refresh();
+                SetNotice("The link to the robot dropped.", FlowUi.ErrorRed, 6f);
+            }
+        }
+
+        private void HandleMessage(string type, string json)
+        {
+            switch (type)
+            {
+                case "config": OnConfig(json); break;
+                case "robot_pose": OnPose(json); break;
+                case "teleop_state": OnTeleopState(json); break;
+                case "grip_state": OnGripState(json); break;
+                case "cmd_error": OnCmdError(json); break;
+                case "move_to_start_done": OnMoveToStartDone(json); break;
+                case "estop_state": OnEStopState(json); break;
+            }
+        }
+
+        private void OnConfig(string json)
+        {
+            ConfigMsg c = JsonUtility.FromJson<ConfigMsg>(json);
+            if (c == null) return;
+            tableZ = c.table_z;
+            safeZ = c.safe_z;
+            ServerMode = string.IsNullOrEmpty(c.mode) ? "?" : c.mode;
+            BoundaryInset = PolygonAfter(json, "\"boundary\"");
+            BoundaryRaw = PolygonAfter(json, "\"boundary_raw\"");
+            haveConfig = true;
+            Debug.Log("[Maintenance] <- config: server " + c.version + ", mode " + ServerMode + ", safe_z " + safeZ + ", table_z " + tableZ
+                      + ", boundary " + (BoundaryInset != null ? BoundaryInset.Count + " points" : "missing"));
+            if (Step == MaintStep.Connect) AfterConnect();
+        }
+
+        /// <summary>{"key":{"shape":"polygon","points":[[x,y],...]}} -> points, or null.</summary>
+        private static List<Vector2> PolygonAfter(string json, string quotedKey)
+        {
+            int at = json.IndexOf(quotedKey, StringComparison.Ordinal);
+            return at < 0 ? null : MiniJson.Pairs(json.Substring(at + quotedKey.Length), "points");
+        }
+
+        private void AfterConnect()
+        {
+            Step = Hand == MaintHand.None ? MaintStep.Hand : MaintStep.MoveToStart;
+            StartState = StartPhase.Idle;
+            if (Hand != MaintHand.None) RebuildActions();
+            Refresh();
+        }
+
+        private void OnPose(string json)
+        {
+            PoseMsg p = JsonUtility.FromJson<PoseMsg>(json);
+            if (p == null) return;
+            robotPose = new Vector3(p.x, p.y, p.z);
+            poseAgeMs = p.age_ms;
+            poseMoving = p.moving;
+            poseTime = Time.unscaledTime;
+            havePose = true;
+            if (!suctionBusy) SuctionOn = p.grip;
+            if (waitingPose && !string.IsNullOrEmpty(p.requestId) && p.requestId == pendingPoseId) FinishNozzle(p);
+        }
+
+        private void OnTeleopState(string json)
+        {
+            TeleopStateMsg s = JsonUtility.FromJson<TeleopStateMsg>(json);
+            if (s == null) return;
+            Clamped = s.clamped;
+            LastReply = "teleop_state: following=" + s.following + " clamped=" + s.clamped + (string.IsNullOrEmpty(s.reason) ? string.Empty : " (" + s.reason + ")");
+            Debug.Log("[Maintenance] <- " + LastReply);
+        }
+
+        private void OnGripState(string json)
+        {
+            GripStateMsg g = JsonUtility.FromJson<GripStateMsg>(json);
+            if (g == null) return;
+            suctionBusy = false;
+            SuctionOn = g.on;
+            LastReply = "grip_state: on=" + g.on;
+            Debug.Log("[Maintenance] <- " + LastReply);
+            SetNotice(g.on ? "Suction ON" : "Released", g.on ? FlowUi.Gold : FlowUi.Soft, 2f);
+            Pulse();
+        }
+
+        private void OnCmdError(string json)
+        {
+            ErrorMsg e = JsonUtility.FromJson<ErrorMsg>(json);
+            if (e == null) return;
+            string reason = string.IsNullOrEmpty(e.reason) ? "command refused" : e.reason;
+            if (e.cmd == "grip") suctionBusy = false;
+            if (e.cmd == "move_to_start")
+            {
+                MovingToStart = false;
+                if (StartState != StartPhase.Arrived) StartState = StartPhase.Idle;
+            }
+            LastReply = "cmd_error: " + e.cmd + " refused (" + reason + ")";
+            Debug.LogWarning("[Maintenance] <- " + LastReply);
+            SetNotice(reason, FlowUi.ErrorRed, 5f);
+        }
+
+        private void OnEStopState(string json)
+        {
+            EStopStateMsg e = JsonUtility.FromJson<EStopStateMsg>(json);
+            if (e == null) return;
+            LastReply = "estop_state: active=" + e.active + " (" + e.source + ")";
+            Debug.Log("[Maintenance] <- " + LastReply);
+            if (e.active && !EStopActive)
+            {
+                // the server latched an E-STOP we did not send (Ctrl+C on the PC, another client): show it here too
+                StopFollow("E-STOP on the server");
+                EStopActive = true;
+                MovingToStart = false;
+                clutchGate.RequireRepress();
+                if (Step == MaintStep.MoveToStart || Step == MaintStep.Nozzle) BackToStartStep();
+                Refresh();
+            }
+        }
+
+        private void OnMoveToStartDone(string json)
+        {
+            MoveToStartMsg d = JsonUtility.FromJson<MoveToStartMsg>(json);
+            MovingToStart = false;
+            LastReply = d != null ? "move_to_start_done: x=" + d.x + " y=" + d.y + " z=" + d.z : "move_to_start_done";
+            Debug.Log("[Maintenance] <- " + LastReply);
+            if (Step == MaintStep.MoveToStart)
+            {
+                // not "Arrived" yet: that needs a pose received AFTER this reply showing the arm stopped at safe_z
+                StartState = StartPhase.Verifying;
+                startDoneTime = Time.unscaledTime;
+                SetNotice("The server reports done. Checking the arm position...", FlowUi.Soft, 2f);
+            }
+            else
+            {
+                SetNotice("Arrived at the start position.", FlowUi.Good, 3f);
+            }
+        }
+
+        // =========================================================================================================
+        // Update
+        // =========================================================================================================
+
+        private void Update()
+        {
+            Safe(FindParts);
+            Safe(KeepActionsEnabled);
+            if (link == null && RobotLink.Instance != null) Attach();
+            bool connected = link != null && link.IsConnected;
+            if (connected != wasConnected) { wasConnected = connected; Refresh(); }
+
+            if (estopEdge || (EStopOverride != null && EStopOverride()))
+            {
+                estopEdge = false;
+                EStopOverride = null;
+                EStop();
+            }
+
+            switch (Step)
+            {
+                case MaintStep.Connect: UpdateConnect(connected); break;
+                case MaintStep.Hand: SetStatus("Pick the hand that will steer the arm.", FlowUi.Soft); break;
+                case MaintStep.MoveToStart: UpdateMoveToStart(connected); break;
+                case MaintStep.Nozzle: UpdateNozzle(connected); break;
+                case MaintStep.Control: UpdateControl(connected); break;
+            }
+
+            if (waitingPose && Time.unscaledTime > pendingPoseDeadline)
+            {
+                waitingPose = false;
+                SetNotice("No pose from the robot. Press " + PrimaryName + " again.", FlowUi.ErrorRed);
+            }
+
+            UpdateVisuals();
+            UpdateAnchors();
+        }
+
+        // ---- 2 CONNECT ------------------------------------------------------------------------------------------
+        private void UpdateConnect(bool connected)
+        {
+            if (link == null) { SetBody("No RobotLink in this scene."); return; }
+            if (addressInput != null && !addressInit && !addressInput.isFocused)
+            {
+                addressInit = true;
+                addressInput.text = IsFake ? "FAKE ROBOT" : link.Host + ":" + link.Port;
+            }
+
+            if (!connected)
+            {
+                string err = string.IsNullOrEmpty(link.LastError) ? "waiting..." : link.LastError;
+                SetBody("Not connected.\nType the PC address and press Retry.");
+                if (Time.unscaledTime >= noticeUntil) SetStatus("Last error: " + err + "  (attempt " + link.Attempts + ")", FlowUi.Soft);
+                return;
+            }
+
+            SetBody("Connected. Asking the robot for its settings...");
+            if (!haveConfig && Time.unscaledTime >= nextConfigRequest)
+            {
+                nextConfigRequest = Time.unscaledTime + 1.5f;
+                link.SendRaw("{\"type\":\"get_config\",\"requestId\":\"cfg\"}");
+            }
+        }
+
+        private void Retry()
+        {
+            if (link == null) return;
+            string text = addressInput != null ? addressInput.text.Trim() : string.Empty;
+            if (!IsFake && text.Length > 0 && TryParseAddress(text, out string host, out int port))
+            {
+                if (host != link.Host || port != link.Port) link.SetAddress(host, port);
+                addressInit = true;
+            }
+            else if (!IsFake && text.Length > 0)
+            {
+                SetNotice("Use the form 192.168.1.20:5005", FlowUi.ErrorRed);
+                return;
+            }
+
+            haveConfig = false;
+            nextConfigRequest = 0f;
+            if (link.IsConnected) link.SendRaw("{\"type\":\"get_config\",\"requestId\":\"cfg\"}");
+        }
+
+        private void UseLocalhost()
+        {
+            if (link == null) return;
+            addressInit = false;
+            haveConfig = false;
+            link.SetAddress("127.0.0.1", 5005);
+        }
+
+        public static bool TryParseAddress(string text, out string host, out int port)
+        {
+            host = null;
+            port = 5005;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string[] parts = text.Trim().Split(':');
+            if (parts.Length > 2 || parts[0].Length == 0) return false;
+            host = parts[0];
+            if (parts.Length == 2 && (!int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out port) || port < 1 || port > 65535)) return false;
+            return true;
+        }
+
+        // ---- 3 HAND ---------------------------------------------------------------------------------------------
+        public void ChooseHand(MaintHand hand)
+        {
+            Hand = hand;
+            MaintPrefs.Hand = hand;
+            RebuildActions();
+            HaveAnchor = false;
+            Step = MaintStep.MoveToStart;
+            StartState = StartPhase.Idle;
+            Refresh();
+        }
+
+        public void ChangeHand()
+        {
+            StopFollow("changing hand");
+            HaveAnchor = false;
+            Step = MaintStep.Hand;
+            Refresh();
+        }
+
+        private string HandName => Hand == MaintHand.Left ? "left" : "right";
+
+        private string PrimaryName => Hand == MaintHand.Left ? "X" : "A";
+
+        private string EStopName => Hand == MaintHand.Left ? "Y" : "B";
+
+        // ---- 3 MOVE TO START ------------------------------------------------------------------------------------
+        private void UpdateMoveToStart(bool connected)
+        {
+            if (!connected || EStopActive) return;
+            float now = Time.unscaledTime;
+            bool atStart = AtStartNow;
+            if (StartState == StartPhase.Verifying)
+            {
+                if (poseTime > startDoneTime && atStart)
+                {
+                    StartState = StartPhase.Arrived;
+                    Debug.Log("[Maintenance] start position verified: " + robotPose.ToString("F1") + " (pose age " + poseAgeMs + " ms)");
+                    Pulse(0.5f, 0.1f);
+                    SetNotice("Arrived.", FlowUi.Good, 2f);
+                }
+                else if (now - startDoneTime > 3f)
+                {
+                    StartState = StartPhase.Idle;
+                    Debug.LogWarning("[Maintenance] move_to_start_done, but no fresh still pose at safe_z within 3 s (pose " + robotPose.ToString("F1") +
+                                     ", moving " + poseMoving + ", age " + poseAgeMs + " ms)");
+                    SetNotice("The server said done, but the arm is not confirmed at safe Z. Press Move to start again.", FlowUi.ErrorRed, 6f);
+                }
+            }
+            else if (StartState == StartPhase.Arrived && !atStart && havePose && (poseMoving || Mathf.Abs(robotPose.z - safeZ) > StartPosition.ZToleranceMm))
+            {
+                StartState = StartPhase.Idle;   // something moved the arm away (another client, a pendant): verify again
+            }
+
+            string where = havePose
+                ? "x " + robotPose.x.ToString("F0", CultureInfo.InvariantCulture) + "   y " + robotPose.y.ToString("F0", CultureInfo.InvariantCulture)
+                  + "   z " + robotPose.z.ToString("F0", CultureInfo.InvariantCulture) + " mm  (safe Z " + safeZ.ToString("F0", CultureInfo.InvariantCulture) + ")"
+                : "no pose yet";
+            string head = StartState == StartPhase.Arrived ? "<color=#5BD16E>Arrived</color> - the arm is at the start height."
+                : StartState == StartPhase.Moving ? "<color=#FFC733>Moving to start...</color>"
+                : StartState == StartPhase.Verifying ? "<color=#FFC733>Checking the arm position...</color>"
+                : "The arm will lift to the start height (safe Z).\nKeep hands clear.";
+            SetBody(head + "\n" + where + "   <size=70%>server: " + ServerMode + "</size>");
+
+            if (Time.unscaledTime >= noticeUntil)
+            {
+                string hint = StartState == StartPhase.Arrived ? "Press Next to set the nozzle point."
+                    : StartState == StartPhase.Idle ? (atStart ? "The arm is already at the start position: Move to start or Skip." : "Press Move to start (point at it and press " + PrimaryName + ", or poke it).")
+                    : "Keep hands clear. " + EStopName + " = E-STOP.";
+                SetStatus(hint, StartState == StartPhase.Arrived ? FlowUi.Good : FlowUi.Soft);
+            }
+
+            RenderStartButtons(atStart);
+        }
+
+        /// <summary>The three step buttons of MOVE TO START, rebuilt only when the phase or "already there" changes.</summary>
+        private void RenderStartButtons(bool atStart)
+        {
+            string key = StartState + "|" + atStart;
+            if (key == startButtonsKey) return;
+            startButtonsKey = key;
+            switch (StartState)
+            {
+                case StartPhase.Arrived:
+                    SetButton(0, "Move to start", StartMoveToStart, FlowUi.Secondary);
+                    SetButton(1, "Next", GoToNozzleStep, FlowUi.Gold);
+                    break;
+                case StartPhase.Moving:
+                case StartPhase.Verifying:
+                    SetButton(0, "Moving...", StartMoveToStart, FlowUi.Secondary, false);
+                    SetButton(1, string.Empty, null, FlowUi.Secondary);
+                    break;
+                default:
+                    SetButton(0, "Move to start", StartMoveToStart, FlowUi.Gold);
+                    SetButton(1, "Skip", atStart ? SkipStart : null, FlowUi.Secondary);
+                    break;
+            }
+
+            SetButton(2, "Change hand", ChangeHand, FlowUi.Secondary, StartState != StartPhase.Moving && StartState != StartPhase.Verifying);
+        }
+
+        /// <summary>The "Move to start" button of the MOVE TO START step.</summary>
+        public void StartMoveToStart()
+        {
+            if (Step != MaintStep.MoveToStart || MovingToStart || EStopActive) return;
+            if (link == null || !link.IsConnected) { SetNotice("Not connected.", FlowUi.ErrorRed); return; }
+            MoveToStart();
+            StartState = StartPhase.Moving;
+        }
+
+        /// <summary>"Skip": allowed only when a fresh pose shows the arm already stopped at safe_z inside the boundary.</summary>
+        public void SkipStart()
+        {
+            if (Step != MaintStep.MoveToStart || StartState == StartPhase.Moving || StartState == StartPhase.Verifying) return;
+            if (!AtStartNow)
+            {
+                SetNotice("Skip is only possible when the arm is already at safe Z inside the boundary.", FlowUi.ErrorRed);
+                return;
+            }
+
+            Debug.Log("[Maintenance] start position skipped: already at " + robotPose.ToString("F1"));
+            StartState = StartPhase.Arrived;
+            GoToNozzleStep();
+        }
+
+        public void GoToNozzleStep()
+        {
+            if (StartState != StartPhase.Arrived) return;
+            HaveAnchor = false;
+            captureStart = -1f;
+            waitingPose = false;
+            nozzleGate.Reset();
+            nozzleGate.Update(PrimaryHeld(), true, false, Time.unscaledTime);   // the A/X press that clicked "Next" is a UI click
+            Step = MaintStep.Nozzle;
+            Refresh();
+        }
+
+        /// <summary>Back to MOVE TO START (E-STOP before control started, or the Back button of the nozzle step).</summary>
+        public void BackToStartStep()
+        {
+            HaveAnchor = false;
+            captureStart = -1f;
+            waitingPose = false;
+            MovingToStart = false;
+            StartState = StartPhase.Idle;
+            Step = MaintStep.MoveToStart;
+            Refresh();
+        }
+
+        // ---- 4 NOZZLE POINT -------------------------------------------------------------------------------------
+        private bool ArmStill => havePose && !poseMoving && Time.unscaledTime - poseTime < 1f;
+
+        /// <summary>The streamed pose is recent: received within 0.3 s and read by the server less than 200 ms before
+        /// it was sent (age_ms; -1 = an old server without age_ms, accepted).</summary>
+        private bool PoseFresh => havePose && Time.unscaledTime - poseTime < 0.3f && poseAgeMs <= 200;
+
+        private void UpdateNozzle(bool connected)
+        {
+            if (!connected || EStopActive) return;
+            if (captureStart >= 0f) { UpdateSampling(); return; }
+            if (waitingPose) return;
+
+            // a press that starts over a panel is a UI click (Tip -2/+2, Change hand), never a capture
+            bool go = nozzleGate.Update(PrimaryHeld(), ChosenRayOverUi(), false, Time.unscaledTime);
+            if (nozzleGate.Pressed && go) StartCapture();
+            if (!nozzleGate.Down && Time.unscaledTime >= noticeUntil)
+                SetStatus(!havePose ? "Waiting for the robot pose..." : poseMoving ? "The arm is moving - wait." : !PoseFresh ? "The robot pose is stale - waiting for a fresh one..."
+                          : "Hold still and press " + PrimaryName + ".", FlowUi.Soft);
+        }
+
+        private void StartCapture()
+        {
+            // blocked while the arm moves or the pose is stale: the anchor pair must be the arm's real, still position
+            if (!havePose) { SetNotice("No pose from the robot yet.", FlowUi.ErrorRed); return; }
+            if (poseMoving || MovingToStart)
+            {
+                SetNotice("The arm is moving. Wait, then press " + PrimaryName + ".", FlowUi.ErrorRed);
+                return;
+            }
+
+            if (!PoseFresh)
+            {
+                SetNotice("The robot pose is stale (" + (poseAgeMs >= 0 ? poseAgeMs + " ms old, " : string.Empty) + "received "
+                          + ((Time.unscaledTime - poseTime) * 1000f).ToString("F0", CultureInfo.InvariantCulture) + " ms ago). Wait, then press " + PrimaryName + ".", FlowUi.ErrorRed);
+                return;
+            }
+
+            samples.Clear();
+            captureStart = Time.unscaledTime;
+            SetStatus("Hold still...", FlowUi.Gold);
+        }
+
+        private void UpdateSampling()
+        {
+            samples.Add(ToTracking(TipWorld()));
+            if (Time.unscaledTime - captureStart < 0.5f) return;
+            captureStart = -1f;
+            Vector3 mean = Vector3.zero;
+            foreach (Vector3 s in samples) mean += s / samples.Count;
+            float spread = 0f;
+            foreach (Vector3 s in samples) spread = Mathf.Max(spread, (s - mean).magnitude);
+            samples.Clear();
+            if (spread * 1000f > 2f)
+            {
+                SetNotice("Hold still: the tip moved " + (spread * 1000f).ToString("F1", CultureInfo.InvariantCulture) + " mm. Press " + PrimaryName + " again.", FlowUi.ErrorRed);
+                return;
+            }
+
+            pendingTip = mean;
+            pendingPoseId = "nozzle" + (++seq);
+            pendingPoseDeadline = Time.unscaledTime + 2f;
+            waitingPose = true;
+            link?.SendRaw("{\"type\":\"get_pose\",\"requestId\":\"" + pendingPoseId + "\"}");
+        }
+
+        private void FinishNozzle(PoseMsg p)
+        {
+            waitingPose = false;
+            if (p.moving) { SetNotice("The arm was moving. Press " + PrimaryName + " again.", FlowUi.ErrorRed); return; }
+            if (p.age_ms > 200)
+            {
+                SetNotice("The robot pose was " + p.age_ms + " ms old. Press " + PrimaryName + " again.", FlowUi.ErrorRed);
+                return;
+            }
+
+            handAnchor = pendingTip;
+            robotAnchor = new Vector3(p.x, p.y, p.z);
+            anchorYaw = HeadYaw();
+            HaveAnchor = true;
+            Debug.Log("[Maintenance] nozzle point set: hand " + handAnchor.ToString("F3") + " <-> robot " + robotAnchor.ToString("F1")
+                      + " (pose age " + p.age_ms + " ms)");
+            clutchGate.Reset();
+            clutchGate.Update(PrimaryHeld(), false, false, Time.unscaledTime);
+            clutchGate.RequireRepress();   // the button that set the point must be released before the arm follows
+            Pulse(0.6f, 0.12f);
+            Step = MaintStep.Control;
+            Refresh();
+            // the arm does NOT move after the capture (it was brought to the start position in the step before)
+            SetNotice("Nozzle point set. Release " + PrimaryName + ", then hold it off any panel to move the arm.", FlowUi.Good, 4f);
+        }
+
+        public void SetNozzleAgain()
+        {
+            StopFollow("new nozzle point");
+            HaveAnchor = false;
+            captureStart = -1f;
+            waitingPose = false;
+            Step = MaintStep.Nozzle;
+            Refresh();
+        }
+
+        // ---- 5 CONTROL (clutch) ---------------------------------------------------------------------------------
+        private void UpdateControl(bool connected)
+        {
+            if (!connected) return;
+            float now = Time.unscaledTime;
+            bool tracked = HandTracked();
+            if (!tracked) { if (lostSince < 0f) lostSince = now; }
+            else lostSince = -1f;
+            bool lostTooLong = lostSince >= 0f && now - lostSince > 0.5f;
+            if (lostTooLong && followSent) StopFollow("the controller lost tracking");
+
+            // ClutchGate: a press that STARTED on a panel (UI click) never starts the clutch; a release counts only
+            // after 60 ms up; after a stop (E-STOP, lost tracking, mapping change) the button must be pressed anew
+            bool blocked = EStopActive || !HaveAnchor || lostTooLong || MovingToStart;
+            bool held = clutchGate.Update(PrimaryHeld(), ChosenRayOverUi(), blocked, now);
+            if (clutchGate.Pressed)
+            {
+                Debug.Log("[Maintenance] " + PrimaryName + " pressed at t=" + now.ToString("F2", CultureInfo.InvariantCulture) +
+                          (clutchGate.StartedOnUi ? " (ray over panel: UI click, will not start the follow)" : string.Empty) +
+                          (blocked ? " (blocked: " + (EStopActive ? "E-STOP" : !HaveAnchor ? "no nozzle point" : MovingToStart ? "moving to start" : "tracking lost") + ")" : string.Empty));
+                if (clutchGate.StartedOnUi) SetStopReason("that press was a panel click - press " + PrimaryName + " again off any panel to move the arm");
+                if (MovingToStart) SetNotice("Wait: the arm is moving to the start position.", FlowUi.Amber, 2f);
+            }
+
+            if (clutchGate.Released)
+                Debug.Log("[Maintenance] " + PrimaryName + " released at t=" + now.ToString("F2", CultureInfo.InvariantCulture));
+
+            HandleClutch(held, tracked);
+
+            bool suctionInput = SuctionHeld() && !EStopActive && !ChosenRayOverUi();
+            if (suctionDebounce.Fired(suctionInput, Time.unscaledTime, out bool suppressed)) ToggleSuction();
+            else if (suppressed) SetNotice("Wait " + suctionDebounce.SecondsLeft(Time.unscaledTime).ToString("F1", CultureInfo.InvariantCulture) + " s before toggling suction again.", FlowUi.Amber, 1f);
+
+            if (Time.unscaledTime >= noticeUntil) SetStatus(ControlStatus(), Clamped ? FlowUi.Amber : FlowUi.Soft);
+            SetBody(ControlBody());
+            if (moveToStartButton != null) moveToStartButton.interactable = !MovingToStart && !EStopActive;
+        }
+
+        private void HandleClutch(bool held, bool tracked = true)
+        {
+            if (!held)
+            {
+                if (followSent) StopFollow("button released");
+                clutchHeld = false;
+                return;
+            }
+
+            if (!clutchHeld)
+            {
+                // anchor afresh on every press: the user can lift and reposition their hand like a mouse
+                // robot0 must be FRESH: the arm's real position now, not a pose from before the last move
+                if (!PoseFresh)
+                {
+                    SetNotice("No fresh robot pose (last " + (havePose ? ((Time.unscaledTime - poseTime) * 1000f).ToString("F0", CultureInfo.InvariantCulture) + " ms ago, age " + poseAgeMs + " ms" : "never") + "). Release " + PrimaryName + " and try again.", FlowUi.ErrorRed);
+                    clutchGate.RequireRepress();
+                    return;
+                }
+
+                clutchHeld = true;
+                handStart = ToTracking(TipWorld());
+                robotStart = robotPose;
+                targetRobot = robotStart;
+                Debug.Log("[Maintenance] clutch anchored: hand " + handStart.ToString("F3") + " <-> robot " + robotStart.ToString("F1") + " (pose age " + poseAgeMs + " ms)");
+            }
+
+            // tracking dropped for < 0.5 s: keep sending the last good target (the arm holds still), never a jump
+            if (tracked) targetRobot = Clutch.Target(robotStart, handStart, ToTracking(TipWorld()), anchorYaw, Map);
+            if (Time.unscaledTime < nextTeleop) return;
+            nextTeleop = Time.unscaledTime + 0.1f;   // 10 Hz
+            followSent = true;
+            Following = true;
+            string json = string.Format(CultureInfo.InvariantCulture,
+                "{{\"type\":\"teleop\",\"seq\":{0},\"enable\":true,\"x\":{1:F2},\"y\":{2:F2},\"z\":{3:F2},\"mode\":\"live\"}}",
+                ++seq, targetRobot.x, targetRobot.y, targetRobot.z);
+            // 10 Hz while held: throttle the console line (not the message itself) so logcat stays readable
+            if (Time.unscaledTime >= nextTeleopLog)
+            {
+                nextTeleopLog = Time.unscaledTime + 1f;
+                Debug.Log("[Maintenance] -> " + json + (link == null ? " (NOT SENT: no RobotLink)" : !link.IsConnected ? " (NOT SENT: link not connected)" : string.Empty));
+            }
+
+            link?.SendRaw(json);
+        }
+
+        private float nextTeleopLog;
+
+        private void StopFollow(string why)
+        {
+            clutchHeld = false;
+            if (!followSent) { Following = false; return; }
+            followSent = false;
+            Following = false;
+            Clamped = false;
+            const string json = "{\"type\":\"teleop\",\"enable\":false}";
+            Debug.Log("[Maintenance] -> " + json + " (" + why + ")" + (link == null ? " (NOT SENT: no RobotLink)" : !link.IsConnected ? " (NOT SENT: link not connected)" : string.Empty));
+            link?.SendRaw(json);
+            SetStopReason(why);
+            if (!string.IsNullOrEmpty(why) && why != "button released") SetNotice("Arm stopped: " + why + ".", FlowUi.Amber, 4f);
+        }
+
+        private string lastStopReason;
+        private float lastStopReasonUntil = -1f;
+
+        /// <summary>Remembers why following last stopped (or never started), so the Control panel can show it for a
+        /// couple of seconds even when nothing else is overriding the status line (Clamped, HaveAnchor, ...).</summary>
+        private void SetStopReason(string why)
+        {
+            lastStopReason = why;
+            lastStopReasonUntil = Time.unscaledTime + 2f;
+        }
+
+        private string ControlStatus()
+        {
+            if (!HaveAnchor) return "No nozzle point: set it again.";
+            if (Clamped) return "Limit reached - the robot clamped the target.";
+            if (Following) return "Following your hand. Release " + PrimaryName + " to stop.";
+            if (Time.unscaledTime < lastStopReasonUntil) return "Stopped: " + lastStopReason + ".";
+            return "Point away from panels, hold " + PrimaryName + " to move the arm (also clicks panel buttons when pointed at one).   " +
+                   "Trigger/grip = suction (2 s between toggles).   " + EStopName + " = E-STOP.";
+        }
+
+        private string ControlBody()
+        {
+            string where = havePose
+                ? "x " + robotPose.x.ToString("F0", CultureInfo.InvariantCulture) + "   y " + robotPose.y.ToString("F0", CultureInfo.InvariantCulture)
+                  + "   z " + robotPose.z.ToString("F0", CultureInfo.InvariantCulture) + " mm"
+                : "no pose";
+            string limits = Clamped
+                ? "\nz limit " + (tableZ + 2f).ToString("F0", CultureInfo.InvariantCulture) + " .. " + safeZ.ToString("F0", CultureInfo.InvariantCulture) + " mm"
+                : string.Empty;
+            return (Following ? "<color=#FFC733>Following</color>" : MovingToStart ? "Moving to start..." : "Stopped") + "   <size=70%>server: " + ServerMode + "</size>\n" + where + "\nSuction " + (SuctionOn ? "<color=#FFC733>ON</color>" : "OFF") + limits
+                   + "\n<size=70%><color=#AAAAAA>" + LastReply + "</color></size>";
+        }
+
+        // ---- 6/7 SUCTION ------------------------------------------------------------------------------------------
+        private void ToggleSuction()
+        {
+            if (link == null || !link.IsConnected)
+            {
+                Debug.LogWarning("[Maintenance] suction press ignored: " + (link == null ? "no RobotLink" : "link not connected"));
+                return;
+            }
+
+            if (suctionBusy)
+            {
+                Debug.LogWarning("[Maintenance] suction press ignored: a grip request is already in flight");
+                return;
+            }
+
+            bool want = !SuctionOn;
+            suctionBusy = true;
+            suctionId = "grip" + (++seq);
+            string json = "{\"type\":\"grip\",\"on\":" + (want ? "true" : "false") + ",\"requestId\":\"" + suctionId + "\"}";
+            Debug.Log("[Maintenance] -> " + json);
+            SetNotice(want ? "Suction on..." : "Releasing...", FlowUi.Soft, 2f);
+            link.SendRaw(json);
+        }
+
+        /// <summary>Item 2: the server refuses teleop when the arm's current pose is outside the maintenance
+        /// boundary or the z limits ("Arm outside the maintenance boundary - press Move to start"). This sends
+        /// that command: the server lifts straight up to safe z at the current xy, and only then - if that xy is
+        /// outside the boundary - moves across at safe z to the nearest point inside it. It never descends toward
+        /// the gem tray on its own.</summary>
+        public void MoveToStart()
+        {
+            if (link == null || !link.IsConnected || MovingToStart) return;
+            StopFollow("moving to start");
+            MovingToStart = true;
+            moveToStartId = "move" + (++seq);
+            string json = "{\"type\":\"move_to_start\",\"requestId\":\"" + moveToStartId + "\"}";
+            Debug.Log("[Maintenance] -> " + json);
+            SetNotice("Moving to start...", FlowUi.Soft, 3f);
+            link.SendRaw(json);
+        }
+
+        // ---- safety ------------------------------------------------------------------------------------------------
+        public void EStop()
+        {
+            EStopActive = true;
+            clutchHeld = false;
+            followSent = false;
+            Following = false;
+            Clamped = false;
+            captureStart = -1f;
+            waitingPose = false;
+            suctionBusy = false;
+            MovingToStart = false;
+            suctionDebounce.Reset();
+            link?.SendRaw("{\"type\":\"estop\"}");
+            // E-STOP before the control step started: start over from MOVE TO START after the reset
+            if (Step == MaintStep.MoveToStart || Step == MaintStep.Nozzle) BackToStartStep();
+            Refresh();
+        }
+
+        public void ResetEStop()
+        {
+            link?.SendRaw("{\"type\":\"estop_reset\"}");
+            EStopActive = false;
+            clutchGate.RequireRepress();   // release the button and press it again before the arm follows
+            suctionDebounce.Reset();
+            Refresh();
+        }
+
+        public void Exit()
+        {
+            StopFollow("leaving maintenance");
+            ModeSwitcher.LoadModeSelect();
+        }
+
+        // ---- mapping buttons ------------------------------------------------------------------------------------------
+        public void FlipLeftRight() => ApplyMap(Map.WithFlipLeftRight(!Map.flipLeftRight));
+
+        public void FlipForwardBack() => ApplyMap(Map.WithFlipForwardBack(!Map.flipForwardBack));
+
+        public void RotateQuarter() => ApplyMap(Map.Rotated());
+
+        private void ApplyMap(AxisMap map)
+        {
+            Map = map;
+            MaintPrefs.Map = map;
+            StopFollow("mapping changed");
+            clutchGate.RequireRepress();
+            Refresh();
+            SetNotice("Mapping: " + map.Describe() + ". Press " + PrimaryName + " again.", FlowUi.Gold, 4f);
+        }
+
+        // =========================================================================================================
+        // UI
+        // =========================================================================================================
+
+        private void SetBody(string text)
+        {
+            if (bodyText != null && bodyText.text != text) bodyText.text = text;
+        }
+
+        private void SetStatus(string text, Color color)
+        {
+            if (statusText == null) return;
+            if (statusText.text != text) statusText.text = text;
+            statusText.color = color;
+        }
+
+        /// <summary>A message that stays for a few seconds; the per-frame hint must not wipe it.</summary>
+        private void SetNotice(string text, Color color, float seconds = 4f)
+        {
+            SetStatus(text, color);
+            noticeUntil = Time.unscaledTime + seconds;
+        }
+
+        private void SetButton(int slot, string label, Action action, Color fill, bool interactable = true)
+        {
+            bool on = action != null;
+            buttons[slot].gameObject.SetActive(on);
+            actions[slot] = action;
+            if (!on) return;
+            buttonTexts[slot].text = label;
+            buttons[slot].image.color = fill;
+            buttons[slot].interactable = interactable;
+        }
+
+        private void BuildPanel()
+        {
+            panel = FlowUi.NewCanvas("Maint_Panel", new Vector2(700f, 470f));
+            titleText = FlowUi.NewText("Title", panel, FlowUi.Big, FontStyles.Bold, new Vector2(0f, 148f), new Vector2(520f, 52f), FlowUi.Gold);
+            bodyText = FlowUi.NewText("Body", panel, FlowUi.Big, FontStyles.Normal, new Vector2(0f, 25f), new Vector2(640f, 170f), Color.white);
+            addressInput = FlowUi.NewInput("AddressField", panel, new Vector2(0f, -20f), new Vector2(460f, 56f), "192.168.1.20:5005");
+            addressInput.onSubmit.AddListener(_ => Retry());
+            statusText = FlowUi.NewText("Status", panel, FlowUi.Small, FontStyles.Normal, new Vector2(0f, -95f), new Vector2(660f, 76f), FlowUi.Soft);
+            statusText.enableAutoSizing = true;
+            statusText.fontSizeMin = 17f;
+            statusText.fontSizeMax = FlowUi.Small;
+            for (int i = 0; i < 3; i++)
+            {
+                int index = i;
+                buttons[i] = FlowUi.NewButton("Button" + i, panel, new Vector2(-225f + 225f * i, -178f), new Vector2(210f, 76f), FlowUi.Secondary, Color.white, string.Empty, FlowUi.Small, out buttonTexts[i]);
+                buttons[i].onClick.AddListener(() => actions[index]?.Invoke());
+            }
+
+            estopButton = FlowUi.NewButton("EStop", panel, new Vector2(-258f, 205f), new Vector2(160f, 50f), FlowUi.ErrorRed, Color.white, "E-STOP", FlowUi.Small, out _);
+            estopButton.onClick.AddListener(EStop);
+            moveToStartButton = FlowUi.NewButton("MoveToStart", panel, new Vector2(-30f, 205f), new Vector2(220f, 50f), FlowUi.Secondary, Color.white, "Move to start", 22f, out _);
+            moveToStartButton.onClick.AddListener(MoveToStart);
+            backButton = FlowUi.NewButton("Back", panel, new Vector2(140f, 205f), new Vector2(190f, 50f), FlowUi.Secondary, Color.white, "Change hand", 22f, out backText);
+            exitButton = FlowUi.NewButton("Exit", panel, new Vector2(290f, 205f), new Vector2(100f, 50f), FlowUi.Secondary, Color.white, "Exit", FlowUi.Small, out _);
+            exitButton.onClick.AddListener(Exit);
+        }
+
+        private Button moveToStartButton;
+
+        private TMP_Text backText;
+
+        private void BuildBanner()
+        {
+            bannerRoot = FlowUi.NewCanvas("Maint_EStopBanner", new Vector2(700f, 190f));
+            bannerRoot.GetComponentInChildren<Image>().color = new Color(0.55f, 0.05f, 0.05f, 0.92f);
+            FlowUi.NewText("Text", bannerRoot, 40f, FontStyles.Bold, new Vector2(0f, 38f), new Vector2(640f, 70f), Color.white).text = "E-STOP - arm stopped";
+            FlowUi.NewButton("Reset", bannerRoot, new Vector2(-110f, -45f), new Vector2(240f, 70f), Color.white, new Color(0.5f, 0.05f, 0.05f, 1f), "Reset", 34f, out _)
+                .onClick.AddListener(ResetEStop);
+            FlowUi.NewButton("ExitBanner", bannerRoot, new Vector2(160f, -45f), new Vector2(200f, 70f), new Color(0.3f, 0.1f, 0.1f, 1f), Color.white, "Exit", 34f, out _)
+                .onClick.AddListener(Exit);
+            bannerRoot.gameObject.SetActive(false);
+        }
+
+        private void BuildBadge()
+        {
+            badgeRoot = FlowUi.NewCanvas("Maint_FakeBadge", new Vector2(420f, 90f), false);
+            badgeRoot.GetComponentInChildren<Image>().color = new Color(1f, 0.6f, 0.05f, 0.95f);
+            FlowUi.NewText("Text", badgeRoot, 44f, FontStyles.Bold, Vector2.zero, new Vector2(400f, 80f), Color.black).text = "FAKE ROBOT";
+            badgeRoot.gameObject.SetActive(false);
+        }
+
+        private void BuildVisuals()
+        {
+            tipSphere = FlowUi.NewSphere("Maint_Tip", 0.005f, Color.white);
+            nozzleSphere = FlowUi.NewSphere("Maint_Nozzle", 0.012f, FlowUi.Good);
+        }
+
+        /// <summary>Rebuilds the panel for the current step.</summary>
+        private void Refresh()
+        {
+            if (panel == null) return;
+            noticeUntil = 0f;
+            startButtonsKey = null;
+            SetStatus(string.Empty, FlowUi.Soft);
+            for (int i = 0; i < 3; i++) SetButton(i, string.Empty, null, FlowUi.Secondary);
+            addressInput.gameObject.SetActive(Step == MaintStep.Connect);
+            estopButton.gameObject.SetActive(Step == MaintStep.MoveToStart || Step == MaintStep.Nozzle || Step == MaintStep.Control);
+            moveToStartButton.gameObject.SetActive(Step == MaintStep.Control);
+            backButton.gameObject.SetActive(false);
+            bodyText.rectTransform.anchoredPosition = new Vector2(0f, 25f);
+
+            switch (Step)
+            {
+                case MaintStep.Connect:
+                    titleText.text = "1  Connect";
+                    SetButton(0, "Retry", Retry, FlowUi.Gold);
+#if UNITY_EDITOR
+                    SetButton(1, "Use 127.0.0.1", UseLocalhost, FlowUi.Secondary);
+#endif
+                    break;
+
+                case MaintStep.Hand:
+                    titleText.text = "2  Which hand?";
+                    SetBody("Which controller do you want to steer the arm with?\nThe other hand only presses buttons.");
+                    SetButton(0, "Left hand", () => ChooseHand(MaintHand.Left), FlowUi.Gold);
+                    SetButton(2, "Right hand", () => ChooseHand(MaintHand.Right), FlowUi.Gold);
+                    break;
+
+                case MaintStep.MoveToStart:
+                    titleText.text = "3  Move to start";
+                    SetBody("The arm will lift to the start height (safe Z).\nKeep hands clear.");
+                    RenderStartButtons(AtStartNow);
+                    break;
+
+                case MaintStep.Nozzle:
+                    titleText.text = "4  Nozzle point";
+                    SetBody("Touch the nozzle tip with the tip of your " + HandName + " controller,\nhold still, press " + PrimaryName + ".");
+                    SetButton(0, "Tip -2 mm", () => NudgeTip(-2f), FlowUi.Secondary);
+                    SetButton(1, "Tip +2 mm", () => NudgeTip(2f), FlowUi.Secondary);
+                    SetButton(2, "Change hand", ChangeHand, FlowUi.Secondary);
+                    backButton.gameObject.SetActive(true);
+                    backText.text = "Back";
+                    backButton.onClick.RemoveAllListeners();
+                    backButton.onClick.AddListener(BackToStartStep);
+                    break;
+
+                case MaintStep.Control:
+                    titleText.text = "5  Control";
+                    SetButton(0, "Flip left/right", FlipLeftRight, Map.flipLeftRight ? FlowUi.Gold : FlowUi.Secondary);
+                    SetButton(1, "Flip fwd/back", FlipForwardBack, Map.flipForwardBack ? FlowUi.Gold : FlowUi.Secondary);
+                    SetButton(2, "Rotate 90", RotateQuarter, Map.Turns != 0 ? FlowUi.Gold : FlowUi.Secondary);
+                    backButton.gameObject.SetActive(true);
+                    backText.text = "Nozzle point";
+                    backButton.onClick.RemoveAllListeners();
+                    backButton.onClick.AddListener(SetNozzleAgain);
+                    break;
+            }
+        }
+
+        private void NudgeTip(float mm)
+        {
+            MaintPrefs.TipForwardMm += mm;
+            SetNotice("Tip offset " + MaintPrefs.TipForwardMm.ToString("F0", CultureInfo.InvariantCulture) + " mm", FlowUi.Soft, 2f);
+        }
+
+        /// <summary>Panel, banner and badge follow the gaze lazily, ~0.7 m in front.</summary>
+        private void UpdateAnchors()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            Transform ct = cam.transform;
+            float camYaw = ct.eulerAngles.y;
+            if (!panelYawInit) { panelYaw = camYaw; panelYawInit = true; }
+            float speed = Mathf.Abs(Mathf.DeltaAngle(panelYaw, camYaw)) > 18f ? 70f : 6f;
+            panelYaw = Mathf.MoveTowardsAngle(panelYaw, camYaw, speed * Time.unscaledDeltaTime);
+            Vector3 flat = Quaternion.Euler(0f, panelYaw, 0f) * Vector3.forward;
+            Quaternion rot = Quaternion.LookRotation(flat, Vector3.up);
+            Vector3 pos = ct.position + flat * 0.7f + Vector3.down * 0.05f;
+
+            if (panel != null)
+            {
+                panel.gameObject.SetActive(!EStopActive);
+                panel.SetPositionAndRotation(pos, rot);
+            }
+
+            if (bannerRoot != null)
+            {
+                bannerRoot.gameObject.SetActive(EStopActive);
+                bannerRoot.SetPositionAndRotation(ct.position + flat * 0.6f + Vector3.down * 0.08f, rot);
+            }
+
+            if (badgeRoot != null)
+            {
+                badgeRoot.gameObject.SetActive(IsFake);
+                if (IsFake) badgeRoot.SetPositionAndRotation(pos + Vector3.up * 0.2f, rot);
+            }
+        }
+
+        private void UpdateVisuals()
+        {
+            if (tipSphere == null || nozzleSphere == null) return;
+            bool tipOn = Step == MaintStep.Nozzle && !EStopActive;
+            tipSphere.SetActive(tipOn);
+            if (tipOn) tipSphere.transform.position = TipWorld();
+
+            bool nozzleOn = HaveAnchor && Step == MaintStep.Control && !EStopActive;
+            nozzleSphere.SetActive(nozzleOn);
+            if (nozzleOn) nozzleSphere.transform.position = ToWorld(handAnchor);
+        }
+
+        private bool IsFake
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return link != null && link.IsFake;
+#else
+                return false;
+#endif
+            }
+        }
+    }
+}

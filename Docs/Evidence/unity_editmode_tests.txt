@@ -1,0 +1,69 @@
+Control tests: all 68 passed.
+  ok   hand right 50 mm -> robot +Y (want (0.00, 50.00, 0.00), got (0.00, 50.00, 0.00))
+  ok   hand forward 50 mm -> robot +X (want (50.00, 0.00, 0.00), got (50.00, 0.00, 0.00))
+  ok   hand up 50 mm -> robot +Z (want (0.00, 0.00, 50.00), got (0.00, 0.00, 50.00))
+  ok   no hand movement -> no robot movement (want (0.00, 0.00, 0.00), got (0.00, 0.00, 0.00))
+  ok   flip left/right mirrors Y (want (0.00, -50.00, 0.00), got (0.00, -50.00, 0.00))
+  ok   flip left/right leaves X alone (want (50.00, 0.00, 0.00), got (50.00, 0.00, 0.00))
+  ok   flip forward/back mirrors X (want (-50.00, 0.00, 0.00), got (-50.00, 0.00, 0.00))
+  ok   a flip never changes the height (want (0.00, 0.00, 50.00), got (0.00, 0.00, 50.00))
+  ok   both flips mirror both axes (want (-50.00, -50.00, 0.00), got (-50.00, -50.00, 0.00))
+  ok   flipping twice is the default again
+  ok   90 deg: forward -> +Y (want (0.00, 50.00, 0.00), got (0.00, 50.00, 0.00))
+  ok   90 deg: right -> -X (want (-50.00, 0.00, 0.00), got (-50.00, 0.00, 0.00))
+  ok   180 deg: forward -> -X (want (-50.00, 0.00, 0.00), got (-50.00, 0.00, 0.00))
+  ok   four rotations are back to 0 degrees
+  ok   360 deg maps like the default (want (50.00, 50.00, 0.00), got (50.00, 50.00, 0.00))
+  ok   a rotation never changes the height (want (0.00, 0.00, 50.00), got (0.00, 0.00, 50.00))
+  ok   at the anchor the target is the robot pose (want (-160.00, 300.00, 20.00), got (-160.00, 300.00, 20.00))
+  ok   hand 100 mm up -> target 100 mm higher (want (-160.00, 300.00, 120.00), got (-160.00, 300.00, 120.00))
+  ok   the mapping is 1:1 in millimetres (want (-140.00, 330.00, 20.00), got (-140.00, 330.00, 20.00))
+  ok   with the head turned, forward is still robot +X (want (-110.00, 300.00, 20.00), got (-110.00, 300.00, 20.00))
+  ok   with the head turned, the user's right is still robot +Y (want (-160.00, 250.00, 20.00), got (-160.00, 250.00, 20.00))
+  ok   the first press fires
+  ok   holding the button does not fire again
+  ok   a second press inside 0.4 s is ignored
+  ok   a press after the dead time fires
+  ok   after Reset the next press fires again
+  ok   suction: the first press toggles
+  ok   suction: a press 1.5 s later is refused and reported ("Wait")
+  ok   suction: 0.5 s left to wait
+  ok   suction: a press after 2 s toggles again
+  ok   ToHandMetres undoes ToRobotMm (0 deg) (want (0.03, -0.02, 0.05), got (0.03, -0.02, 0.05))
+  ok   ToHandMetres undoes ToRobotMm (flip L/R, 0 deg) (want (0.03, -0.02, 0.05), got (0.03, -0.02, 0.05))
+  ok   ToHandMetres undoes ToRobotMm (flip F/B, 0 deg) (want (0.03, -0.02, 0.05), got (0.03, -0.02, 0.05))
+  ok   ToHandMetres undoes ToRobotMm (90 deg) (want (0.03, -0.02, 0.05), got (0.03, -0.02, 0.05))
+  ok   ToHandMetres undoes ToRobotMm (flip L/R, 180 deg) (want (0.03, -0.02, 0.05), got (0.03, -0.02, 0.05))
+  ok   ToHandMetres undoes ToRobotMm (flip F/B, 270 deg) (want (0.03, -0.02, 0.05), got (0.03, -0.02, 0.05))
+  ok   Clutch.HandFor inverts Clutch.Target (yaw 37 deg, rotated + flipped) (want (0.24, 1.08, 0.43), got (0.24, 1.08, 0.43))
+  ok   gate: a press off any panel follows on the first frame
+  ok   gate: Pressed is reported on the first frame
+  ok   gate: holding the button follows on every frame for 3.3 s (no one-frame drop), even when the ray crosses a panel
+  ok   gate: ONE frame of 'up' (input glitch) does not stop the follow
+  ok   gate: ... and does not count as a new press (no re-anchor)
+  ok   gate: a real release (> 60 ms up) stops the follow
+  ok   gate: a press that starts on a panel is a UI click, not a follow
+  ok   gate: ... and still not a follow after the ray leaves the panel while held
+  ok   gate: the next press off the panel follows
+  ok   gate: after RequireRepress the still-held button does not follow
+  ok   gate: release + press again follows
+  ok   gate: RequireRepress with the button up does not block the next press
+  ok   gate: following
+  ok   gate: blocked (E-STOP / tracking lost 0.5 s) stops the follow
+  ok   gate: unblocked while still held does NOT resume by itself
+  ok   gate: a fresh press resumes
+  ok   a target inside the area is not clamped
+  ok   an untouched target keeps its value (want (-160.00, 300.00, 20.00), got (-160.00, 300.00, 20.00))
+  ok   a target outside the area is reported as clamped
+  ok   the clamped target is inside the area
+  ok   below the table is lifted to table + 2 mm
+  ok   above the safe height is pulled down to safe z
+  ok   within 1 mm / 1 deg -> at the start pose
+  ok   1.2 mm off in x -> not at the start pose
+  ok   1.2 mm low -> not at the start pose
+  ok   r 1.5 deg off -> not at the start pose
+  ok   r compared across +-180 deg
+  ok   yaw 0: hand right -> robot +Y (want (-135.50, 383.30, 160.00), got (-135.50, 383.30, 160.00))
+  ok   yaw 90: hand to the body's right -> robot +Y (want (-135.50, 383.30, 160.00), got (-135.50, 383.30, 160.00))
+  ok   yaw 90: hand to the body's front -> robot +X (want (-85.50, 333.30, 160.00), got (-85.50, 333.30, 160.00))
+  ok   yaw 90: hand down -> robot -Z (want (-135.50, 333.30, 110.00), got (-135.50, 333.30, 110.00))

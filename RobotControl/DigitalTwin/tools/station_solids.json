@@ -1,0 +1,1804 @@
+{
+ "modules": [
+  {
+   "module": "R4C1 Green Square",
+   "solids": [
+    {
+     "name": "R4C1 Green Square",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Workpiece-Tray",
+   "solids": [
+    {
+     "name": "Tray bottom",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Tray upright 1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Tray upright 2",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Tray upright 3",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Tray upright 4",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Lower workpiece shelf",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Upper workpiece carrier",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "12-pocket workpiece plate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Material-Feeder",
+   "solids": [
+    {
+     "name": "Feeder mounting plate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Feeder riser -252",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Transfer guide -252",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Feeder riser -214",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Transfer guide -214",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Discharge slide",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Feeder drive shelf",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Magazine collar bracket",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Upright bracket web",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Magazine retaining collar",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "PMMA feed barrel",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Pusher actuator",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Pusher rod",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Singulating paddle",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Feed detector housing",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Feed detector lens",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Belt-Conveyor",
+   "solids": [
+    {
+     "name": "Inlet front mounting foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Inlet front upright",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Inlet rear mounting foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Inlet rear upright",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Inlet cross tie",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Outlet front mounting foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Outlet front upright",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Outlet rear mounting foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Outlet rear upright",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Outlet cross tie",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Front conveyor cheek",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Rear conveyor cheek",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Upper PVC belt run",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Lower PVC belt run",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Idler belt return",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Idler shaft",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Idler rear bearing cover",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Drive belt return",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Drive shaft",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Drive rear bearing cover",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Offset drive gearbox",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Gearmotor body",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Rotary encoder housing",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "R2C1 Green Round",
+   "solids": [
+    {
+     "name": "R2C1 Green Round",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "R1C1 Blue Round",
+   "solids": [
+    {
+     "name": "R1C1 Blue Round",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2206058300-1_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2205006600--2021010001_9_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2204159500_22_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Vacuum-Tool",
+   "solids": [
+    {
+     "name": "Wrist adapter flange",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Vacuum port block",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Side vacuum fitting",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Hose push-in collar",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Cup shaft",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Bellows neck",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Bellows upper fold",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Bellows waist",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Suction cup skirt",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Suction cup lip",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Operator-Buttons",
+   "solids": [
+    {
+     "name": "Operator box",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Control faceplate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Start bezel",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Start lens",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Stop bezel",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Stop lens",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Reset bezel",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Reset lens",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Emergency stop legend plate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Mushroom neck",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Emergency stop mushroom",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Signal-Tower",
+   "solids": [
+    {
+     "name": "Pole mounting flange",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Flange boss",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Signal post",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Buzzer housing",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Lower lens bezel",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Green signal lens",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Green lens joint",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Amber signal lens",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Amber lens joint",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Red signal lens",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Red lens joint",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Weather cap",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "R3C3 Red Square",
+   "solids": [
+    {
+     "name": "R3C3 Red Square",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "R3C1 Blue Square",
+   "solids": [
+    {
+     "name": "R3C1 Blue Square",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2204132100_1_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "R3C2 Blue Square",
+   "solids": [
+    {
+     "name": "R3C2 Blue Square",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2205006400-20210110001_8_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\2",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2205006900-20210110001_4_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "J4_MOTOR_1_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Pneumatic-Pump",
+   "solids": [
+    {
+     "name": "Pump lower casing",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Pump enclosure",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Pump lid",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Lid fastener -73 -62",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Lid fastener -73 62",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Lid fastener 73 -62",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Lid fastener 73 62",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Pneumatic fitting -18",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Push fitting collar -18",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Pneumatic fitting 18",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Push fitting collar 18",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2205006300202101160001_10_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2205007000-20210110001_5_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Part1",
+   "solids": [
+    {
+     "name": "Cut-Extrude1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "R1C2 Blue Round",
+   "solids": [
+    {
+     "name": "R1C2 Blue Round",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "MG400-End-Flange",
+   "solids": [
+    {
+     "name": "2204133400",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "J2_J3_1_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "R2C2 Green Round",
+   "solids": [
+    {
+     "name": "R2C2 Green Round",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Base-Frame",
+   "solids": [
+    {
+     "name": "Deck channel backing",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 2",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 3",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 4",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 5",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 6",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 7",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 8",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 9",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 10",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 11",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 12",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 13",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Slotted deck extrusion 14",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Front frame profile",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Rear frame profile",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left frame profile",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right frame profile",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left front rubber foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left front foot spacer",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left front lug ear A",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left front lug ear B",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left front lug bridge",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left rear rubber foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left rear foot spacer",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left rear lug ear A",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left rear lug ear B",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left rear lug bridge",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right front rubber foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right front foot spacer",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right front lug ear A",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right front lug ear B",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right front lug bridge",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right rear rubber foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right rear foot spacer",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right rear lug ear A",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right rear lug ear B",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right rear lug bridge",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Relocate MG400 mounting plate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "2205006700--2021010001_12_\\X2\\9ed88ba4\\X0\\",
+   "solids": [
+    {
+     "name": "\\X2\\8f935165\\X0\\1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Vision-Stand",
+   "solids": [
+    {
+     "name": "Mast mounting plate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Mast socket",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Camera mast",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Mast upper cap",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Adjustable boom clamp",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Horizontal camera boom",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Camera mounting saddle",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "USB camera 29x29x30",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "C mount lens",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Focus collar",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Front lens glass",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Illuminator bracket top",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Illuminator suspension",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "LED ring housing ID40 OD70",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "LED annular diffuser",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "R1C3 Red Round",
+   "solids": [
+    {
+     "name": "R1C3 Red Round",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Tool-Case",
+   "solids": [
+    {
+     "name": "Aluminium case front half",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Aluminium case back half",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Case closing seam",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Bottom edge protector",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Top edge protector",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left edge protector",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left clasp plate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left draw clasp",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left handle foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Left handle pivot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right edge protector",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right clasp plate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right draw clasp",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right handle foot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Right handle pivot",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Folding carry handle",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  },
+  {
+   "module": "Equipment-Cover",
+   "solids": [
+    {
+     "name": "Electrical bay chassis",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Terminal plate",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker mounting rail",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker body 1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker lever 1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker body 2",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker lever 2",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker body 3",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker lever 3",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker body 4",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Breaker lever 4",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Terminal block 1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Terminal block 2",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Terminal block 3",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Long cover edge -1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Short cover edge -1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Long cover edge 1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Short cover edge 1",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    },
+    {
+     "name": "Clear protective cover",
+     "color": [
+      0.7922,
+      0.8196,
+      0.9333
+     ]
+    }
+   ]
+  }
+ ],
+ "solid_count": 203,
+ "distinct_colours": [
+  [
+   [
+    0.7922,
+    0.8196,
+    0.9333
+   ],
+   203
+  ]
+ ]
+}

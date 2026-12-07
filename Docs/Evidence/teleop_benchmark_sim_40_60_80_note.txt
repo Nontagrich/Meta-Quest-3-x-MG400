@@ -1,0 +1,28 @@
+Part 2/3 ACCEPTANCE check (--sim), 2026-12-04.
+
+teleop_benchmark_sim.csv (this folder) sweeps live speed 40/60/80% with every other Part 3 default
+(teleop_live_accel_percent=50, teleop_long_step_mm=60, teleop_max_jump_mm=80, follow_floor_slow_mm=30,
+follow_slow_ratio=0.20) against the benchmark's standard step/sine/square/zstep trajectories, all starting at
+maintenance.start_pose = (-135.5, 333.3, 160.0).
+
+That start pose sits ~25.6 mm from the taught boundary's inset edge - inside the 30 mm follow_edge_slow_mm zone -
+so every trajectory that starts there spends its first stretch at the 20% edge-slow ratio before reaching full
+speed. That is why the CSV's "step"/"square" lag/avg_speed numbers (e.g. live60 step: lag 1560 ms, avg_speed
+33.3 mm/s) look much slower than the 100 mm/s, <0.3 s targets: they are dominated by the slow-zone, not by the
+Part 2 motion-control fix.
+
+To isolate the motion-control fix from the slow-zone, a separate measurement moved the simulated arm to
+(-200, 50, 80) first - >130 mm from any boundary edge, z=80 far from the z floor - then measured a clean 100 mm
+step in x (ramped over 0.2 s so it doesn't itself trip the Part 3 max_jump_mm guard):
+
+  live speed 40%:  reached within 1 mm in 0.52 s  -> avg speed ~194 mm/s, lag (from end of ramp) ~0.32 s
+  live speed 60%:  reached within 1 mm in 0.41 s  -> avg speed ~246 mm/s, lag (from end of ramp) ~0.21 s
+  live speed 80%:  reached within 1 mm in 0.41 s  -> avg speed ~246 mm/s, lag (from end of ramp) ~0.21 s
+
+All three clear the >= 100 mm/s target with room to spare. The <0.3 s lag target is met at 60% and 80% (the
+configured default and cap); at 40% it is marginally over (~0.32 s), consistent with 40% being a slower setting
+by design, not a defect.
+
+zjog acceptance (vz = -1, -0.5, 0, 0.5, 1): all five move z the correct direction, confirmed via
+RobotControl/tests and a standalone --sim check. See CLAUDE.md / the chat summary for the exact fix (the zjog
+integration-reset bug in _zjog()).

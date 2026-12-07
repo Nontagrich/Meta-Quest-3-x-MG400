@@ -1,0 +1,20 @@
+=== PlayMode self-test (Unity Editor, --sim port 5099) final report ===
+Finished=True Failed=False — DONE - all checks passed (both Left and Right hand runs).
+
+=== Server log evidence: 20 Hz teleop while A/X held ===
+15:37:43.388 robot teleop: following at 40 % from (-135.5, 333.3, 160.0), segments <= 30 mm, <= 20 Hz
+15:37:52.540 robot teleop: following at 40 % from (-135.5, 333.3, 160.0), segments <= 30 mm, <= 20 Hz
+15:37:55.542 robot teleop: following at 40 % from (-235.5, 333.3, 160.0), segments <= 30 mm, <= 20 Hz
+
+=== Server log evidence: zjog messages while stick used ===
+15:37:50.161 robot zjog: start at z 160.0, xy/r locked (-135.5, 333.3, r -5.97), max 30 mm/s, <= 20 Hz
+15:39:12.521 robot zjog: start at z 160.0, xy/r locked (-135.5, 333.3, r -5.97), max 30 mm/s, <= 20 Hz
+15:40:09.695 robot zjog: start at z 121.2, xy/r locked (-135.5, 333.3, r -5.97), max 30 mm/s, <= 20 Hz
+15:37:49.700 Thread-2 (serve_client) <- zjog: started (vz -20.0 mm/s)
+15:39:11.900 Thread-3 (serve_client) <- zjog: started (vz -20.0 mm/s)
+15:40:09.644 Thread-4 (serve_client) <- zjog: started (vz -20.0 mm/s)
+
+=== zjog clamp at z-high boundary (watchdog/limit working) ===
+15:37:51.558 robot zjog: z clamped (z high) to 160.0
+15:41:27.308 robot zjog: z clamped (z high) to 160.0
+15:42:53.844 robot zjog: z clamped (z high) to 160.0

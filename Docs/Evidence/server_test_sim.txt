@@ -1,0 +1,151 @@
+23:28:23.927 connecting to 127.0.0.1:15055 ...
+23:28:23.936 -> {"type":"get_config","requestId":"cfg"}
+23:28:23.936 <- {"type":"config","version":"3.0 (single robot worker + feedback poller, queued-segment teleop, --sim)","mode":"sim","safe_z":160.0,"drop":[5.36,32.36,90.58,-53.26],"user_frame":1,"tool_frame":1,"table_z":-19.6,"z_low":-17.6,"hover_z":20.4,"boundary":{"shape":"polygon","points":[[-453.15,396.21],[-124.37,358.24],[11.63,223.67],[32.65,41.58],[-18.47,-261.27],[-200.14,-335.46],[-421.43,-332.3]]},"boundary_raw":{"shape":"polygon","points":[[-468.9,413.13],[-117.5,372.55],[25.93,230.63],[47.79,41.19],[-5.07,-272.0],[-197.3,-350.5],[-435.8,-347.1]]},"margin_mm":15.0,"speed":{"setup":10,"live":40,"orders":30,"setup_cap":20,"live_cap":50},"min_move_mm":2.0,"timeout_s":0.5,"step_mm":20.0,"grip_cooldown_s":2.0,"start_pose":[-135.5,333.3,160.0,-5.97],"requestId":"cfg"}
+   server 3.0 (single robot worker + feedback poller, queued-segment teleop, --sim) mode=sim safe_z=160.0 z_low=-17.6 speeds={'setup': 10, 'live': 40, 'orders': 30, 'setup_cap': 20, 'live_cap': 50} frames User 1/Tool 1 start_pose=[-135.5, 333.3, 160.0, -5.97]
+   ==> 1 connect: PASS - config in 0 ms, mode sim
+   pose (-135.5, 333.3, 160.0) mode 5; reply 0.3 ms max, pose age 30 ms max
+   ==> 2 get_pose: PASS - slowest reply 0.3 ms (< 50), oldest pose 30 ms (< 200)
+23:28:24.444 -> {"type":"move_to_start","requestId":"start11"}
+23:28:25.005 <- {"type":"move_to_start_done","x":-135.5,"y":333.3,"z":160.0,"r":-5.97,"at_start":true,"requestId":"start11"}
+   ==> 3 move_to_start: PASS - start pose (-135.5, 333.3, 160.0, r -5.97) from (-135.5, 333.3, 160.0) in 0.6 s: server at_start=True, fresh still pose (-135.5, 333.3, 160.0, r -5.97) within 1 mm=True, sideways below safe_z=0 samples
+23:28:25.199 -> {"type":"grip","on":true,"requestId":"grip_on"}
+23:28:25.794 <- {"type":"grip_state","on":true,"requestId":"grip_on"}
+23:28:25.794 -> {"type":"grip","on":false,"requestId":"grip_early"}
+23:28:25.794 <- {"type":"cmd_error","cmd":"grip","reason":"Wait 1.4 s: at least 2 s between suction toggles (the valve heats up)","requestId":"grip_early"}
+23:28:27.995 -> {"type":"grip","on":false,"requestId":"grip_off"}
+23:28:28.558 <- {"type":"grip_state","on":false,"requestId":"grip_off"}
+   ==> 4 grip: PASS - on OK, early toggle refused=True, off=True, robot_pose grip flag off=True
+23:28:28.559 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:29.136 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:35.557 -> {"type":"teleop","enable":false}
+23:28:35.557 <- {"type":"teleop_state","following":false,"clamped":false,"reason":"enable=false (button released)"}
+   t(s)   target z   actual z
+     0.0      160.0      160.0
+     0.2      156.6      160.0
+     0.4      153.2      160.0
+     0.6      149.9      160.0
+     0.8      146.5      148.3
+     1.0      143.3      144.9
+     1.2      139.9      144.9
+     1.4      136.6      141.5
+     1.6      133.2      134.8
+     1.8      129.8      131.6
+     2.0      126.7      128.2
+     2.2      123.3      128.2
+     2.4      119.9      121.5
+     2.6      116.5      118.1
+     2.8      113.1      115.0
+     3.0      110.0      111.6
+     3.2      110.0      111.6
+     3.4      110.0      111.6
+     0.0      110.0      111.6
+     0.2      113.4      111.6
+     0.4      116.8      111.6
+     0.6      120.1      118.3
+     0.8      123.5      121.7
+     1.0      126.7      121.7
+     1.2      130.1      125.1
+     1.4      133.4      128.5
+     1.6      136.8      135.2
+     1.8      140.2      138.4
+     2.0      143.3      141.8
+     2.2      146.7      145.2
+     2.4      150.1      148.5
+     2.6      153.5      148.5
+     2.8      156.9      155.1
+     3.0      160.0      155.1
+     3.2      160.0      158.4
+     3.4      160.0      158.4
+   ==> 5 teleop z: PASS - down 48.4 mm, up 46.9 mm (each must be >= 40) - MOVED
+23:28:35.558 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:35.978 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:38.563 -> {"type":"teleop","enable":false}
+23:28:38.564 <- {"type":"teleop_state","following":false,"clamped":false,"reason":"enable=false (button released)"}
+   t(s)   target    actual    lag(mm)
+    0.00  ( -135.5,  333.3)  ( -135.5,  333.3)     0.0
+    0.11  ( -140.9,  333.3)  ( -135.5,  333.3)     5.4
+    0.20  ( -145.7,  333.3)  ( -135.5,  333.3)    10.2
+    0.31  ( -151.1,  333.3)  ( -135.5,  333.3)    15.6
+    0.41  ( -155.8,  333.3)  ( -135.5,  333.3)    20.3
+    0.50  ( -160.5,  333.3)  ( -135.5,  333.3)    25.0
+    0.61  ( -165.9,  333.3)  ( -154.2,  333.3)    11.7
+    0.70  ( -170.7,  333.3)  ( -155.5,  333.3)    15.2
+    0.81  ( -176.1,  333.3)  ( -160.5,  333.3)    15.6
+    0.91  ( -180.8,  333.3)  ( -168.2,  333.3)    12.6
+    1.00  ( -185.5,  333.3)  ( -170.7,  333.3)    14.8
+    1.11  ( -190.9,  333.3)  ( -180.8,  333.3)    10.1
+    1.20  ( -195.7,  333.3)  ( -180.8,  333.3)    14.9
+    1.31  ( -201.1,  333.3)  ( -190.9,  333.3)    10.1
+    1.41  ( -205.8,  333.3)  ( -195.7,  333.3)    10.1
+    1.51  ( -211.2,  333.3)  ( -195.7,  333.3)    15.6
+    1.61  ( -215.9,  333.3)  ( -205.8,  333.3)    10.1
+    1.70  ( -220.7,  333.3)  ( -209.4,  333.3)    11.3
+    1.81  ( -226.1,  333.3)  ( -215.9,  333.3)    10.1
+    1.91  ( -230.8,  333.3)  ( -220.7,  333.3)    10.1
+    2.01  ( -235.5,  333.3)  ( -220.7,  333.3)    14.8
+    2.11  ( -235.5,  333.3)  ( -230.8,  333.3)     4.7
+    2.20  ( -235.5,  333.3)  ( -234.4,  333.3)     1.1
+    2.31  ( -235.5,  333.3)  ( -235.5,  333.3)     0.0
+    2.41  ( -235.5,  333.3)  ( -235.5,  333.3)     0.0
+    2.51  ( -235.5,  333.3)  ( -235.5,  333.3)     0.0
+    2.61  ( -235.5,  333.3)  ( -235.5,  333.3)     0.0
+    2.70  ( -235.5,  333.3)  ( -235.5,  333.3)     0.0
+    2.81  ( -235.5,  333.3)  ( -235.5,  333.3)     0.0
+    2.91  ( -235.5,  333.3)  ( -235.5,  333.3)     0.0
+   ==> 6 teleop lag: PASS - max lag 25.0 mm, final error 0.0 mm
+23:28:38.564 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:38.978 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:38.978 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:39.215 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:39.421 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:39.618 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:39.826 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:40.082 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:40.278 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:40.484 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:40.681 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:40.884 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:41.091 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:41.298 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:41.495 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:41.702 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:41.899 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:42.107 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:42.314 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:42.512 <- {"type":"teleop_state","following":true,"clamped":true,"x":-453.15,"y":396.21,"z":158.43,"reason":"Limit reached: xy"}
+23:28:42.556 -> {"type":"teleop","enable":false}
+23:28:42.556 <- {"type":"teleop_state","following":false,"clamped":false,"reason":"enable=false (button released)"}
+   ==> 7 boundary: PASS - target (-650, 2290) far outside: 'Limit reached'=True, clamped point inside inset=True, arm left the taught boundary 0 times, stopped at (-453.15, 396.21)
+23:28:42.556 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:42.968 -> {"type":"estop"}
+23:28:42.968 <- {"type":"estop_state","active":true,"source":"Unity"}
+23:28:42.968 <- {"type":"teleop_state","following":false,"clamped":false,"reason":"E-STOP"}
+23:28:43.040 <- {"type":"teleop_state","following":false,"clamped":false,"reason":"stopped"}
+23:28:44.070 -> {"type":"grip","on":true,"requestId":"grip_estop"}
+23:28:44.070 <- {"type":"cmd_error","cmd":"teleop","reason":"E-STOP active (latched): send estop_reset first"}
+23:28:44.070 <- {"type":"teleop_state","following":false,"clamped":false,"reason":"E-STOP active (latched): send estop_reset first"}
+23:28:44.070 <- {"type":"cmd_error","cmd":"grip","reason":"E-STOP active (latched): send estop_reset first","requestId":"grip_estop"}
+23:28:44.370 -> {"type":"teleop","enable":false}
+23:28:44.370 -> {"type":"estop_reset"}
+23:28:44.370 <- {"type":"estop_state","active":false,"source":"Unity"}
+23:28:45.371 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:45.955 <- {"type":"teleop_state","following":true,"clamped":false}
+23:28:47.370 -> {"type":"teleop","enable":false}
+23:28:47.370 <- {"type":"teleop_state","following":false,"clamped":false,"reason":"enable=false (button released)"}
+   ==> 8 estop: PASS - arm stopped=True, estop_state latched=True, teleop refused=True, grip refused=True, teleop after reset moved=True
+23:28:47.370 -> {"type":"move_to_start","requestId":"start313"}
+23:28:47.800 <- {"type":"teleop_state","following":false,"clamped":false,"reason":"stopped"}
+23:28:53.876 <- {"type":"move_to_start_done","x":-135.5,"y":333.3,"z":160.0,"r":-5.97,"at_start":true,"requestId":"start313"}
+   ==> 9 final move_to_start: PASS - start pose (-135.5, 333.3, 160.0, r -5.97) from (-441.2, 380.17, 158.43) in 6.5 s: server at_start=True, fresh still pose (-135.5, 333.3, 160.0, r -5.97) within 1 mm=True, sideways below safe_z=0 samples
+
+=================== SUMMARY ===================
+PASS  1 connect               config in 0 ms, mode sim
+PASS  2 get_pose              slowest reply 0.3 ms (< 50), oldest pose 30 ms (< 200)
+PASS  3 move_to_start         start pose (-135.5, 333.3, 160.0, r -5.97) from (-135.5, 333.3, 160.0) in 0.6 s: server at_start=True, fresh still pose (-135.5, 333.3, 160.0, r -5.97) within 1 mm=True, sideways below safe_z=0 samples
+PASS  4 grip                  on OK, early toggle refused=True, off=True, robot_pose grip flag off=True
+PASS  5 teleop z              down 48.4 mm, up 46.9 mm (each must be >= 40) - MOVED
+PASS  6 teleop lag            max lag 25.0 mm, final error 0.0 mm
+PASS  7 boundary              target (-650, 2290) far outside: 'Limit reached'=True, clamped point inside inset=True, arm left the taught boundary 0 times, stopped at (-453.15, 396.21)
+PASS  8 estop                 arm stopped=True, estop_state latched=True, teleop refused=True, grip refused=True, teleop after reset moved=True
+PASS  9 final move_to_start   start pose (-135.5, 333.3, 160.0, r -5.97) from (-441.2, 380.17, 158.43) in 6.5 s: server at_start=True, fresh still pose (-135.5, 333.3, 160.0, r -5.97) within 1 mm=True, sideways below safe_z=0 samples
+9 ok/skipped, 0 failed

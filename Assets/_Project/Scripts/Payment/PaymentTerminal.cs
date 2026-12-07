@@ -21,6 +21,8 @@ namespace GemStore.Payment
     /// Card terminal. Shows its state on the screen:
     /// Idle (empty cart) -> WaitingCard (total + "Tap your card") -> Processing (card held in the zone for the dwell time,
     /// cart locked) -> Success (receipt, gift box, sparkles, sound; the order is announced through <see cref="OrderEvents"/>) -> Idle.
+    /// On Success the order is announced first; only then the purely visual post-payment sequence starts (the gift box
+    /// packs the gems, a paper receipt slides out of the terminal), so it can never delay the order. It can be skipped.
     /// </summary>
     [DisallowMultipleComponent]
     public class PaymentTerminal : MonoBehaviour
@@ -43,10 +45,16 @@ namespace GemStore.Payment
         [SerializeField, Min(0f), Tooltip("How long the card must stay in the zone to start the payment.")]
         private float dwellSeconds = 0.5f;
         [SerializeField, Min(0.1f)] private float processingSeconds = 1.5f;
-        [SerializeField, Min(1f), Tooltip("How long the receipt and gift box stay before the terminal returns to Idle.")]
+        [SerializeField, Min(1f), Tooltip("Shortest time the success screen and gift box stay before the terminal returns to Idle.")]
         private float successSeconds = 6f;
+        [SerializeField, Min(0f), Tooltip("How long the packed box stays after the pack animation before it shrinks away.")]
+        private float holdAfterPackSeconds = 3.5f;
+        [SerializeField, Min(0f), Tooltip("Delay before the paper receipt starts sliding out.")]
+        private float receiptDelaySeconds = 0.8f;
         [SerializeField, Min(0.1f), Tooltip("How long 'Cart is empty' is shown when a card is tapped with an empty cart.")]
         private float emptyNoticeSeconds = 2f;
+        [SerializeField, Min(0.1f), Tooltip("How long the sold-out removal notice is shown.")]
+        private float soldNoticeSeconds = 2.5f;
 
         [Header("Effects")]
         [SerializeField] private AudioSource audioSource;
@@ -54,6 +62,9 @@ namespace GemStore.Payment
         [SerializeField, Tooltip("Placeholder: chime when the payment succeeds.")] private AudioClip successClip;
         [SerializeField] private ParticleSystem sparkles;
         [SerializeField] private GiftBox giftBox;
+        [SerializeField, Tooltip("Paper receipt that slides out of the terminal after a payment.")] private PaperReceipt paperReceipt;
+        [SerializeField, Tooltip("Large readable copy of the receipt, shown while the receipt is held.")] private ReceiptDetailsPanel receiptDetails;
+        [SerializeField, Tooltip("Shown on the screen while the pack animation plays.")] private Button skipButton;
 
         [Header("Robot order status")]
         [SerializeField, Min(1f), Tooltip("If the robot does not report any status within this time, the terminal just shows 'Order sent'.")]
@@ -82,10 +93,12 @@ namespace GemStore.Payment
         private float dwellTimer;
         private float stateTimer;
         private float noticeTimer;
+        private float soldNoticeTimer;
         private bool requireCardExit;
         private bool boxHideStarted;
         private int lastTotal;
         private int lastOrderNumber;
+        private float successDuration;
 
         // robot order tracking
         private bool trackingActive;
@@ -111,6 +124,18 @@ namespace GemStore.Payment
         /// <summary>True while a "Cart is empty" notice is showing.</summary>
         public bool IsShowingEmptyNotice => noticeTimer > 0f;
 
+        /// <summary>How long the current success screen lasts (pack animation + hold, at least successSeconds).</summary>
+        public float SuccessDuration => successDuration;
+
+        /// <summary>The paper receipt (for tests).</summary>
+        public PaperReceipt Receipt => paperReceipt;
+
+        /// <summary>The receipt details panel (for tests).</summary>
+        public ReceiptDetailsPanel ReceiptDetails => receiptDetails;
+
+        /// <summary>The post-payment gift box (for tests).</summary>
+        public GiftBox Box => giftBox;
+
         /// <summary>Seconds the card has been in the zone towards the dwell time (for tests).</summary>
         public float DwellTimer => dwellTimer;
 
@@ -129,6 +154,11 @@ namespace GemStore.Payment
 
             CartManager.Instance.OnCartChanged += HandleCartChanged;
             OrderStatusEvents.OnStatusReceived += HandleOrderStatus;
+            if (skipButton != null)
+            {
+                skipButton.onClick.AddListener(SkipPackAnimation);
+            }
+
             State = CartManager.Instance.Count > 0 ? PaymentState.WaitingCard : PaymentState.Idle;
             Render();
         }
@@ -142,6 +172,11 @@ namespace GemStore.Payment
             }
 
             OrderStatusEvents.OnStatusReceived -= HandleOrderStatus;
+            if (skipButton != null)
+            {
+                skipButton.onClick.RemoveListener(SkipPackAnimation);
+            }
+
             if (CartManager.HasInstance)
             {
                 CartManager.Instance.OnCartChanged -= HandleCartChanged;
@@ -156,6 +191,19 @@ namespace GemStore.Payment
         {
             cardsInZone.RemoveWhere(card => card == null || !card.isActiveAndEnabled);
             UpdateTracking();
+#if UNITY_EDITOR
+            UpdateEditorShortcuts();
+#endif
+
+            if (soldNoticeTimer > 0f)
+            {
+                soldNoticeTimer -= Time.deltaTime;
+                if (soldNoticeTimer <= 0f)
+                {
+                    soldNoticeTimer = 0f;
+                    Render();
+                }
+            }
 
             switch (State)
             {
@@ -188,13 +236,14 @@ namespace GemStore.Payment
 
                 case PaymentState.Success:
                     stateTimer += Time.deltaTime;
-                    if (giftBox != null && !boxHideStarted && stateTimer >= successSeconds - giftBox.HideDuration)
+                    UpdateSkipButton();
+                    if (giftBox != null && !boxHideStarted && stateTimer >= successDuration - giftBox.HideDuration)
                     {
                         boxHideStarted = true;
                         giftBox.Hide(); // the box shrinks away just before the terminal goes back to Idle
                     }
 
-                    if (stateTimer >= successSeconds)
+                    if (stateTimer >= successDuration)
                     {
                         SetState(CartManager.Instance.Count > 0 ? PaymentState.WaitingCard : PaymentState.Idle);
                     }
@@ -231,8 +280,42 @@ namespace GemStore.Payment
             }
         }
 
+        /// <summary>Double check: a gem could have sold out (another customer, or a demo reset mid-cart) since it was added. Returns true if anything was removed.</summary>
+        private bool RemoveSoldItems()
+        {
+            CartManager cart = CartManager.Instance;
+            List<GemData> sold = null;
+            foreach (GemData gem in cart.Items)
+            {
+                if (StockManager.Instance.IsSold(gem))
+                {
+                    sold ??= new List<GemData>();
+                    sold.Add(gem);
+                }
+            }
+
+            if (sold == null)
+            {
+                return false;
+            }
+
+            foreach (GemData gem in sold)
+            {
+                cart.Remove(gem);
+            }
+
+            soldNoticeTimer = soldNoticeSeconds;
+            Render();
+            return true;
+        }
+
         private void StartProcessing()
         {
+            if (RemoveSoldItems())
+            {
+                return; // refuse: the order would have included a sold-out gem
+            }
+
             dwellTimer = 0f;
             requireCardExit = true;
             payingCard = null;
@@ -254,11 +337,17 @@ namespace GemStore.Payment
             lastTotal = cart.TotalPrice;
             lastBought = new List<GemData>(cart.Items);
             lastConfigs = new List<GemStore.Customize.JewelryConfig>(cart.Configs);
-            LastOrder = Order.FromConfigs(NextOrderNumber(), lastConfigs, lastTotal, DateTime.Now);
+            GiftWrapOptions gift = cart.Gift.enabled ? cart.Gift.Clone() : null;
+            LastOrder = Order.FromConfigs(NextOrderNumber(), lastConfigs, lastTotal, DateTime.Now, gift);
 
             // Announce the order (for example to the robot arm) while the cart still holds the items.
             Debug.Log("[Order] paid: " + LastOrder.ToJson());
             OrderEvents.NotifyPaid(LastOrder);
+
+            foreach (GemData gem in lastBought)
+            {
+                StockManager.Instance.MarkSold(gem); // the real gem is gone from the table: never sellable again
+            }
 
             cart.Clear();
             StartTracking(LastOrder.orderId);
@@ -297,11 +386,115 @@ namespace GemStore.Payment
                 sparkles.Play();
             }
 
-            if (giftBox != null)
+            StartPackSequence();
+
+            if (paperReceipt != null)
             {
-                giftBox.Show();
+                paperReceipt.Print(LastOrder, lastConfigs, receiptDelaySeconds); // replaces the previous receipt
             }
         }
+
+        /// <summary>Starts (or restarts) the gift box pack animation for the last order and sets how long Success lasts.</summary>
+        private void StartPackSequence()
+        {
+            successDuration = successSeconds;
+            if (giftBox != null && LastOrder != null)
+            {
+                giftBox.Pack(LastOrder); // box style, ribbon and card exactly as paid for
+                successDuration = Mathf.Max(successSeconds, giftBox.EstimatePackSeconds(LastOrder.items.Count) + holdAfterPackSeconds);
+            }
+
+            UpdateSkipButton();
+        }
+
+        /// <summary>Skips the pack animation: the box is shown packed for the hold time, then the terminal carries on.</summary>
+        public void SkipPackAnimation()
+        {
+            if (State != PaymentState.Success || giftBox == null || !giftBox.IsPacking)
+            {
+                return;
+            }
+
+            giftBox.SkipPack();
+            stateTimer = Mathf.Max(stateTimer, successDuration - holdAfterPackSeconds);
+            UpdateSkipButton();
+        }
+
+        /// <summary>Plays the pack animation of the last order again (testing). Does not send or charge anything.</summary>
+        public void ReplayPackAnimation()
+        {
+            if (LastOrder == null || State == PaymentState.Processing)
+            {
+                return;
+            }
+
+            if (State != PaymentState.Success)
+            {
+                SetState(PaymentState.Success);
+            }
+
+            stateTimer = 0f;
+            boxHideStarted = false;
+            StartPackSequence();
+        }
+
+        private void UpdateSkipButton()
+        {
+            bool show = State == PaymentState.Success && giftBox != null && giftBox.IsPacking;
+            if (skipButton != null && skipButton.gameObject.activeSelf != show)
+            {
+                skipButton.gameObject.SetActive(show);
+            }
+
+            if (contactlessIcon != null)
+            {
+                contactlessIcon.enabled = !show; // the skip button takes its place while packing
+            }
+        }
+
+#if UNITY_EDITOR
+        // Editor-only test shortcuts: F5 = open/close the receipt details panel, F6 = complete a card tap,
+        // F7 = replay the pack animation, F8 = skip it.
+        private void UpdateEditorShortcuts()
+        {
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard == null)
+            {
+                return;
+            }
+
+            if (keyboard.f5Key.wasPressedThisFrame)
+            {
+                bool done = receiptDetails != null && receiptDetails.Toggle();
+                Debug.Log(done ? "[Terminal] F5: receipt details panel toggled." : "[Terminal] F5 ignored: no receipt printed yet (pay first; F6 taps the card).");
+            }
+
+            if (keyboard.f6Key.wasPressedThisFrame)
+            {
+                if (State == PaymentState.WaitingCard)
+                {
+                    Debug.Log("[Terminal] F6: simulated card tap.");
+                    StartProcessing();
+                }
+                else
+                {
+                    Debug.Log($"[Terminal] F6 ignored: the terminal is {State} (add a gem to the cart first).");
+                }
+            }
+
+            if (keyboard.f7Key.wasPressedThisFrame)
+            {
+                Debug.Log(LastOrder != null ? "[Terminal] F7: replaying the pack animation." : "[Terminal] F7 ignored: no order paid yet.");
+                ReplayPackAnimation();
+            }
+
+            if (keyboard.f8Key.wasPressedThisFrame)
+            {
+                Debug.Log("[Terminal] F8: skipping the pack animation.");
+                SkipPackAnimation();
+            }
+        }
+#endif
 
         private void StopSuccessEffects()
         {
@@ -450,7 +643,13 @@ namespace GemStore.Payment
             stateTimer = 0f;
             dwellTimer = 0f;
             boxHideStarted = false;
+            if (newState == PaymentState.Success)
+            {
+                successDuration = successSeconds; // extended by the pack sequence when it starts
+            }
+
             Render();
+            UpdateSkipButton();
             OnStateChanged?.Invoke(newState);
         }
 
@@ -466,6 +665,17 @@ namespace GemStore.Payment
             if (State == PaymentState.Processing)
             {
                 progressFill.fillAmount = 0f;
+            }
+
+            if (soldNoticeTimer > 0f)
+            {
+                Show("Item sold out - removed", noticeColor, cart.Count > 0 ? amount : string.Empty, 60f, noticeColor);
+                if (contactlessIcon != null)
+                {
+                    contactlessIcon.color = new Color(0.45f, 0.5f, 0.6f);
+                }
+
+                return;
             }
 
             switch (State)

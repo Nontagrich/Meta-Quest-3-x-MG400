@@ -69,10 +69,10 @@ Shown on the customer's receipt screen:
 
 If no status arrives within **10 s** after payment the screen shows "Order sent" and moves on (it never hangs); later statuses are ignored.
 
-## 2b. Teleoperation (hand-follow)
+## 2b. Teleoperation (hand-follow) - OLD, replaced by section 2c
 
 **All teleop coordinates are in the ROBOT frame, in millimetres** (`r` = wrist rotation in degrees, currently always 0).
-Unity converts its own world (metres) to this frame with the 3-point calibration (`TeleopConfig` reference points). Unity clamps every
+Unity converts its own world (metres) to this frame with the 4-point calibration of the Maintenance scene (least-squares rigid fit, no scale; the older 3-point solver is still used by the manual panel). Unity clamps every
 target to the configured workspace box, but **the robot must enforce its own limits too**.
 
 ### teleop — Unity → robot
@@ -126,7 +126,7 @@ Unity moves the commanded target toward the hand at most at that speed, starting
 receives a sudden far-away target. **Precision mode** (left grip / A held) scales hand motion by `precisionScale` (0.3) around the point
 where it started; the messages are the same. The robot must still enforce its own speed and workspace limits.
 
-### Pick / Place macros (Unity → robot, ordinary `teleop` messages)
+### Pick / Place macros (OLD, ordinary `teleop` messages; replaced by `pick_here` / `place_here`, section 2c)
 The app runs these as short sequences of `teleop` messages; **no new message types**. They start from the Pick / Place buttons (or the
 X / Y controller buttons, keyboard P / L) while the deadman is held, need a fresh `robot_pose`, and keep the robot's current x/y.
 Heights come from `TeleopConfig`: `pickZ` (default 5 mm = zMin + 5), `placeZ` (5 mm), `safeZ` (80 mm), `gripWaitSeconds` (0.5 s).
@@ -160,6 +160,49 @@ When the sequence ends Unity sends `{"type":"teleop","enable":false}` once (the 
 
 **Abort:** releasing the deadman sends `{"type":"teleop","enable":false}` and the sequence stops at once; **E-STOP** sends
 `{"type":"estop"}`. The robot must stop on both and must not continue a half-done sequence by itself.
+
+## 2c. Maintenance with `robot_server.py` (robot frame = User Frame 1 / Tool Frame 1, mm / deg)
+
+Section 2b (the old Unity-side hand-follow / macros) is superseded by this section. The Maintenance scene uses ONLY the
+messages below. Flow: `get_config` -> `move_to_start` (when the user presses Move to start) -> `teleop` (3D clutch,
+robot0 = the fresh streamed pose at each press) + `grip` on/off. There is no nozzle point any more.
+
+Removed from the server (the legacy scene in `Assets/_Project/Legacy/` still references them but is not in the build):
+`pick_here`, `place_here`, `maint_info`, `calib_goto`, `goto_xy`, `set_work_area`. Sending one of them is answered with
+`cmd_error` (unknown type).
+
+| Direction | Message | Meaning |
+|---|---|---|
+| U -> R | `{"type":"get_config","requestId":"cfg"}` | ask for the robot facts |
+| R -> U | `{"type":"config","version","mode":"sim\|armed\|dry-run","safe_z":160,"drop":[x,y,z,r],"user_frame","tool_frame","table_z":-19.6,"z_low","hover_z","boundary":{"shape":"polygon","points":[[x,y],...]},"boundary_raw":{...},"margin_mm":15,"speed":{"setup","live","orders","setup_cap","live_cap"},"min_move_mm","timeout_s":0.5,"step_mm":20,"grip_cooldown_s":2,"start_pose":[-135.5,333.3,160,-5.97],"requestId":"cfg"}` | `boundary` = the taught polygon inset by `margin_mm` (where targets are clamped to); `boundary_raw` = the taught polygon itself; `z_low` = `table_z + 2` |
+| U -> R | `{"type":"get_pose","requestId":"cap0"}` | ask for the pose now. Answered from the feedback cache (polled at 25 Hz by its own thread), so it never waits for a moving arm: reply within a few ms |
+| R -> U | `{"type":"robot_pose","x","y","z","r","mode","moving","grip","grip_busy","following","age_ms","requestId"?}` | 10 Hz to all clients (`mode` 5 idle, 7 running, 9 error, 10 paused); also the reply to `get_pose` (with its `requestId`). `age_ms` = how old the cached pose is. The app starts a clutch press or confirms Arrived only from a pose with `age_ms` <= 200, received < 0.3 s ago |
+| U -> R | `{"type":"teleop","seq":n,"enable":true,"x","y","z"}` | follow in 3D, sent at 10 Hz while A/X is held. The latest target wins; `r` fixed; targets < `min_move_mm` from the pose are ignored. The server streams short MovL segments (at most `step_mm`) toward the newest clamped target, one queued ahead, with CP blending |
+| U -> R | `{"type":"teleop","enable":false}` | normal stop (`ResetRobot`, `EmergencyStop` only if that fails). The server makes the same stop by itself when no teleop message has been **received** for `timeout_s` (watchdog on receipt time, not on Unity's clock) |
+| R -> U | `{"type":"teleop_state","following":bool,"clamped":bool,"x","y","z","reason"}` | on start / stop / while clamped (x,y,z = the clamped target). A clamp reason starts with `Limit reached` |
+| U -> R | `{"type":"grip","on":true\|false,"requestId":"g1"}` | the suction valve: `on` pulses DO9 (vacuum), `off` pulses DO10 (release); the valve latches, DO9 and DO10 are never on together, at least `grip_cooldown_s` (2 s) between toggles (a too-early toggle is refused with `Wait ...`). Runs on its own queue, allowed **while the arm is following** |
+| R -> U | `{"type":"grip_state","on":bool,"requestId"?}` | the valve has been set (the `grip` flag in `robot_pose` follows it) |
+| U -> R | `{"type":"move_to_start","requestId":"..."}` | to the fixed `maintenance.start_pose` (config `start_pose`): lifts straight up to `safe_z` at the current xy; if that xy is outside the inset boundary, across at `safe_z` to the nearest point inside it; across at `safe_z` to the start xy (refused if that straight path leaves the taught polygon); then the start z and r. Without a start pose it only lifts |
+| R -> U | `{"type":"move_to_start_done","x","y","z","r","at_start":bool,"requestId"?}` | arrived; x..r from a fresh pose read after the move, `at_start` = within 1 mm per axis and 1 deg of the start pose. The app shows "Arrived" only when this came AND its own next fresh pose is at the start pose |
+| U -> R | `{"type":"estop","source"?}` / `{"type":"estop_reset"}` | as for orders: normal stop first, DO9/DO10 OFF, latched until reset |
+| R -> U | `{"type":"estop_state","active":bool,"source"}` | broadcast to every client when E-STOP latches or is reset (so a second headset / the tester sees it too) |
+| R -> U | `{"type":"cmd_error","cmd","reason","requestId"?}` | refused or failed: "robot busy: ...", "E-STOP active ...", "Limit reached ...", "Wait 1.2 s: ...", "teleop stopped (...) - release A/X and press again", "... did not start within 0.5 s ...", ... |
+
+### Start check and the re-press rule
+A segment sent while the arm stands still must show `RobotMode` 7 (running) or a pose change within 0.5 s. If it does
+not, the follow stops with a normal stop and `cmd_error` "accepted but did not start within 0.5 s". After **any** follow
+failure the server ignores `teleop enable:true` until it has received `enable:false` (the user released A/X): it answers
+"teleop stopped (...) - release A/X and press again". This prevents a held button from restarting a faulty follow by itself.
+
+### Limits (enforced by the SERVER; Unity only draws them)
+x,y are clamped into the taught maintenance polygon (possibly non-convex) inset by `boundary_margin_mm` (15 mm); z into
+`table_z + 2` .. `safe_z`. A z target is clamped, never rejected. A clamped target is reported in `teleop_state`
+(`clamped:true`). Orders are rejected while maintenance moves, and maintenance while an order runs ("robot busy").
+
+Config keys (`robot_config.json`): `table_z`, `maintenance_boundary`, `boundary_margin_mm`, `hover_z`,
+`teleop_speed_percent` (setup / move_to_start, max 20), `teleop_live_speed_percent` (live, default 40, max 50), `teleop_r`,
+`teleop_timeout_s` (0.5), `teleop_min_move_mm` (2.0), `teleop_step_mm` (20, the longest queued MovL segment),
+`grip_cooldown_s` (2.0).
 
 ## 3. Sequence
 

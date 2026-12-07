@@ -3,13 +3,20 @@
 
     python gem_picker.py status                       connect, print pose (User 1 / Tool 1), mode, alarms
     python gem_picker.py clear                        ClearError() after an alarm / E-STOP, then print the state
-    python gem_picker.py pick N [--yes] [--step]      full pick-and-drop sequence for gem N (1..9)
-    python gem_picker.py goto pick N | safe | drop | above N | above drop
+    python gem_picker.py pick N [--yes] [--step] [--speed P]
+                                                      STORE FLOW for gem N (1..9): MovJ slot PN, suction ON, JointMovJ
+                                                      rest, JointMovJ drop, release, JointMovJ rest
+    python gem_picker.py goto <point> | pick N        ONE move to a taught point (rest, drop, bow_ready, bow_pick,
+                                                      bow_preplace, bow_place, push_ready, push_end) or gem slot PN
+    python gem_picker.py pack [--step]                bow (ready, pick, pre-place, attach, back) + push (ready, push, back)
+    python gem_picker.py conveyor --seconds 5         conveyor test: DO2 ON for 5 s, then OFF (refused if the arm moves)
+    python gem_picker.py cycle N [--step]             everything for slot N: store flow, bow, push, conveyor
     python gem_picker.py grip on|off
-    python gem_picker.py --dry-run pick 1             no connection: print every planned step and target
+    python gem_picker.py --dry-run cycle 5            no connection: print every planned move, target and joints
 
 Safety: the whole plan is printed and confirmed first ("Run? [y/N]", skip with --yes, --step asks before every step),
-speed is capped at 30 %, targets outside the z limits are refused, the arm must report a real pose, and Ctrl+C or any
+setup / goto speed is capped at 30 %, order moves (pick / pack / cycle / robot_server orders) run at
+order_speed_percent (max 100 %) with capped acceleration (never above 70 %), targets outside the z limits are refused, the arm must report a real pose, and Ctrl+C or any
 error stops the arm and switches DO9 and DO10 OFF (it never pulses the release valve by itself). The suction valve latches:
 a DO9 pulse = vacuum, a DO10 pulse = release. DO9 and DO10 are never ON together.
 """
@@ -21,9 +28,11 @@ import dataclasses
 import json
 import math
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 
 import mg400
 from mg400 import MG400, MG400Error, MODE_ERROR, MODE_NAMES
@@ -32,6 +41,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = os.path.join(HERE, "robot_config.json")
 DEFAULT_LOG_DIR = os.path.join(HERE, "logs")
 HARD_SPEED_CAP = mg400.HARD_SPEED_CAP
+ORDER_SPEED_CAP = 100                   # order picking (pick N, robot_server orders) may run up to 100 % SpeedFactor
+ORDER_ACC_CAP = 70                      # AccJ/AccL for order picking: NEVER 100 (alarm 98 Joint2 drive + 8992 J2
+                                        # software overcurrent were hit with full acceleration)
+
+# Rough motion model, ONLY for the printed time estimate (never used for control): straight-line distance at
+# EST_FULL_SPEED_MM_S x speed % (same 100 % speed as mg400_sim.py), trapezoidal profile with EST_FULL_ACC_MM_S2 x acc %,
+# plus EST_STOP_S per full stop (arrival check: two still GetPose polls + command latency).
+EST_FULL_SPEED_MM_S = 600.0
+EST_FULL_ACC_MM_S2 = 2500.0
+EST_STOP_S = 0.3
+EST_DO_S = 0.05
+FLOW_POINTS = ("rest", "drop", "bow_ready", "bow_pick", "bow_preplace", "bow_place", "push_ready", "push_end")
+STILL_MODES = {4, mg400.MODE_IDLE}     # disabled or enabled-idle: the arm cannot be moving
+STOPPED_TIMEOUT_S = 5.0                 # the arm must be confirmed standing still at safe z before the conveyor starts
 BUSY_MODES = {6, 7, 8, 10, 11}          # drag, running, recording, paused, jog: do not start a plan
 
 
@@ -62,6 +85,26 @@ class PlanDeclined(PickerError):
 # configuration
 # ---------------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
+class FlowPoint:
+    """A point taught by hand: Cartesian pose (User 1 / Tool 1) and the joint values, used exactly as given."""
+    name: str
+    pose: tuple
+    joints: tuple
+
+
+@dataclass(frozen=True)
+class Flow:
+    """robot_config.json "flow": the taught store / bow / push points and the delays (defaults match the taught flow)."""
+    points: dict
+    gem_grip_delay_s: float = 0.0
+    bow_grip_delay_s: float = 0.0
+    release_wait_s: float = 0.0
+    gem_lift_mm: float = 30.0     # straight up (MovL, +z) after the gem suction, before the next point
+    bow_lift_mm: float = 40.0     # same after the bow suction
+    gem_approach_z: float = -17.0  # a gem slot is first reached at this z (MovJ), then MovL straight down to the slot z
+
+
+@dataclass(frozen=True)
 class Config:
     robot_ip: str
     dashboard_port: int
@@ -85,6 +128,16 @@ class Config:
     arrive_tol_deg: float
     move_timeout_s: float
     pick_approach_z: float = None   # z of 'above pick N' (None = safe_z); drop and travel keep safe_z
+    # order picking (pick N and robot_server orders only; setup / goto / maintenance keep speed_percent / acc_percent)
+    order_speed_percent: int = 100      # travel speed of order moves (SpeedFactor), max ORDER_SPEED_CAP
+    order_acc_carry_percent: int = 40   # AccJ/AccL while a gem is on the nozzle
+    order_acc_empty_percent: int = 60   # AccJ/AccL without a gem
+    order_cp_ratio: int = 50            # CP() blending of the travel moves at safe height (0 = never blend)
+    flow: Flow | None = None            # None = no flow points configured (pick / cycle / pack refused)
+    conveyor_do: int = 2                # conveyor motor output
+    conveyor_run_s: float = 5.0
+    bow_once: bool = True             # the bow is attached only on the first order after a tray reset (False = every order)
+    stock_reset_gap_s: float = -1.0   # fallback for clients that send no hello: connect after this many s without a client resets the tray (-1 = never)
 
 
 def _pose(value, name: str) -> tuple:
@@ -114,12 +167,56 @@ def validate_config(cfg: Config) -> Config:
         raise ConfigError(f"safe_z {cfg.safe_z} is outside the z limits {cfg.z_min}..{cfg.z_max}")
     if cfg.pick_approach_z is not None and not cfg.z_min <= cfg.pick_approach_z <= cfg.z_max:
         raise ConfigError(f"pick_approach_z {cfg.pick_approach_z} is outside the z limits {cfg.z_min}..{cfg.z_max}")
+    if not 1 <= cfg.order_speed_percent <= ORDER_SPEED_CAP:
+        raise ConfigError(f"order_speed_percent {cfg.order_speed_percent} refused (allowed 1..{ORDER_SPEED_CAP})")
+    for key in ("order_acc_carry_percent", "order_acc_empty_percent"):
+        if not 1 <= getattr(cfg, key) <= ORDER_ACC_CAP:
+            raise ConfigError(f"{key} {getattr(cfg, key)} refused (allowed 1..{ORDER_ACC_CAP}; full acceleration "
+                              f"caused alarm 98 / 8992 J2 overcurrent)")
+    if not 0 <= cfg.order_cp_ratio <= 100:
+        raise ConfigError(f"order_cp_ratio {cfg.order_cp_ratio} refused (allowed 0..100)")
+    if cfg.conveyor_do in (cfg.vacuum_do, cfg.blow_do) or not 1 <= cfg.conveyor_do <= 24:
+        raise ConfigError(f"conveyor_do {cfg.conveyor_do} refused (1..24, not the suction outputs)")
+    if not 0.5 <= cfg.conveyor_run_s <= 60.0:
+        raise ConfigError(f"conveyor_run_s {cfg.conveyor_run_s} refused (allowed 0.5..60 s)")
+    fl = cfg.flow
+    if fl is not None:
+        for key in ("gem_grip_delay_s", "bow_grip_delay_s", "release_wait_s"):
+            if not 0.0 <= getattr(fl, key) <= 10.0:
+                raise ConfigError(f"flow.{key} must be 0..10 s")
+        for key in ("gem_lift_mm", "bow_lift_mm"):
+            if not 0.0 <= getattr(fl, key) <= 100.0:
+                raise ConfigError(f"flow.{key} must be 0..100 mm")
+        missing = [n for n in FLOW_POINTS if n not in fl.points]
+        if missing:
+            raise ConfigError(f"flow: missing points {missing}")
+        for name, point in fl.points.items():
+            if not cfg.z_min <= point.pose[2] <= cfg.z_max:
+                raise ConfigError(f"flow.{name} z={point.pose[2]} is outside the z limits {cfg.z_min}..{cfg.z_max}")
     if not cfg.picks:
         raise ConfigError("no pick_poses configured")
     for name, pose in list(cfg.picks.items()) + [("drop", cfg.drop), ("safe_pose", cfg.safe_pose)]:
         if not cfg.z_min <= pose[2] <= cfg.z_max:
             raise ConfigError(f"pose {name} z={pose[2]} is outside the z limits {cfg.z_min}..{cfg.z_max}")
     return cfg
+
+
+def _flow(raw) -> Flow | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ConfigError("flow: must be an object")
+    points = {}
+    for name in FLOW_POINTS:
+        entry = raw.get(name)
+        if not isinstance(entry, dict):
+            raise ConfigError(f'flow.{name}: expected {{"pose": [x, y, z, r], "joints": [J1, J2, J3, J4]}}')
+        points[name] = FlowPoint(name, _pose(entry.get("pose"), f"flow.{name}.pose"),
+                                 _pose(entry.get("joints"), f"flow.{name}.joints"))
+    return Flow(points, float(raw.get("gem_grip_delay_s", 0.0)), float(raw.get("bow_grip_delay_s", 0.0)),
+                float(raw.get("release_wait_s", 0.0)),
+                float(raw.get("gem_lift_mm", 30.0)), float(raw.get("bow_lift_mm", 40.0)),
+                float(raw.get("gem_approach_z", -17.0)))
 
 
 def load_config(path: str = DEFAULT_CONFIG) -> Config:
@@ -156,6 +253,15 @@ def load_config(path: str = DEFAULT_CONFIG) -> Config:
             arrive_tol_deg=float(raw.get("arrive_tol_deg", 1.0)),
             move_timeout_s=float(raw.get("move_timeout_s", 60)),
             pick_approach_z=float(raw.get("pick_approach_z", raw["safe_z"])),
+            order_speed_percent=int(raw.get("order_speed_percent", 100)),
+            order_acc_carry_percent=int(raw.get("order_acc_carry_percent", 40)),
+            order_acc_empty_percent=int(raw.get("order_acc_empty_percent", 60)),
+            order_cp_ratio=int(raw.get("order_cp_ratio", 50)),
+            flow=_flow(raw.get("flow")),
+            conveyor_do=int(raw.get("conveyor_do", 2)),
+            conveyor_run_s=float(raw.get("conveyor_run_s", 5.0)),
+            bow_once=bool(raw.get("bow_once", True)),
+            stock_reset_gap_s=float(raw.get("stock_reset_gap_s", -1.0)),
         )
     except KeyError as exc:
         raise ConfigError(f"config {path}: missing key {exc}") from exc
@@ -181,11 +287,19 @@ def fmt(pose) -> str:
 # ---------------------------------------------------------------------------------------------------------------
 @dataclass
 class Step:
-    kind: str                    # setup | movl | movj | grip_on | grip_off
+    kind: str                    # setup | speed | movl | movj | jointmovj | grip_on | grip_off | wait | note | settle | conveyor
     label: str
     target: tuple | None = None
     item: int = 0                # 1-based gem number inside an order (0 = not part of an order)
-    phase: str = ""              # "picking" (to the gem, gripping, lifting) | "packing" (carry, drop, release)
+    phase: str = ""              # "picking" (to the gem, gripping, lifting) | "packing" (carry, drop, release; bow +
+                                 # lid) | "delivering" (clear the conveyor, conveyor run)
+    arg: float = 0.0             # setup / speed: speed percent (0 = cfg.speed_percent); wait / conveyor: seconds
+    speed: int = 0               # order moves: SpeedFactor for this move (0 = leave the current speed)
+    acc: int = 0                 # order moves: AccJ/AccL for this move (0 = leave the current acceleration)
+    travel: bool = False         # order moves at safe height: may be CP-blended into the next travel move
+    part: str = ""               # packing: "bow" | "lid" (status messages)
+    joints: tuple | None = None  # jointmovj: the taught joint values, sent exactly as given
+    name: str = ""               # taught point name (rest, drop, ..., P5)
 
 
 @dataclass
@@ -196,25 +310,14 @@ class Plan:
     notes: list = field(default_factory=list)
 
 
-def _setup_step(cfg: Config) -> Step:
-    return Step("setup", f"enable, User {cfg.user_frame} / Tool {cfg.tool_frame}, speed {cfg.speed_percent} %, "
-                         f"acc {cfg.acc_percent} %")
+def _setup_step(cfg: Config, speed: float = 0.0) -> Step:
+    percent = speed or cfg.speed_percent
+    return Step("setup", f"enable, User {cfg.user_frame} / Tool {cfg.tool_frame}, speed {percent:g} %, "
+                         f"acc {cfg.acc_percent} %", arg=speed)
 
 
-def _lift(cfg: Config, cur: tuple, plan: Plan) -> list:
-    if cur[2] >= cfg.safe_z - 0.5:
-        plan.notes.append(f"current z {cur[2]:.2f} is already at/above safe z {cfg.safe_z:.2f}: no lift step")
-        return []
-    return [Step("movl", "MovL up to safe z at current XY", (cur[0], cur[1], cfg.safe_z, cur[3]))]
-
-
-def _above(cfg: Config, pose: tuple) -> tuple:
-    return (pose[0], pose[1], cfg.safe_z, pose[3])
-
-
-def _above_pick(cfg: Config, pose: tuple) -> tuple:
-    z = cfg.safe_z if cfg.pick_approach_z is None else cfg.pick_approach_z
-    return (pose[0], pose[1], z, pose[3])
+def _speed_step(percent: float) -> Step:
+    return Step("speed", f"speed {percent:g} %", arg=percent)
 
 
 def _validate_plan(cfg: Config, plan: Plan) -> Plan:
@@ -240,112 +343,213 @@ def _tag(steps: list, item: int, phase: str) -> list:
     return steps
 
 
-def pick_and_drop_steps(cfg: Config, n: int, cur: tuple, plan: Plan, item: int = 1, first: bool = True) -> list:
-    """THE pick sequence, shared by 'gem_picker.py pick N' and robot_server.py orders:
-    [setup] [lift] MovJ above pick, MovL down, grip on, MovL up, MovJ safe pose  (phase "picking")
-    MovJ above drop, MovL down, release, MovL up, MovJ safe pose                 (phase "packing")."""
+def _need_flow(cfg: Config) -> Flow:
+    if cfg.flow is None:
+        raise PickerError('no "flow" block in the config (rest, drop, bow_ready, bow_pick, bow_preplace, bow_place, '
+                          'push_ready, push_end)')
+    return cfg.flow
+
+
+def flow_point(cfg: Config, name: str) -> FlowPoint:
+    return _need_flow(cfg).points[name]
+
+
+def joint_map(cfg: Config) -> dict:
+    """{joints rounded to 2 decimals: (x, y, z, r)} of every taught flow point (the simulator needs it: it has no
+    kinematics)."""
+    return {tuple(round(v, 2) for v in p.joints): p.pose for p in _need_flow(cfg).points.values()}
+
+
+def _jmove(cfg: Config, name: str, label: str, acc: int, kind: str = "jointmovj") -> Step:
+    """A taught point: JointMovJ with exactly the taught joints (kind jointmovj) or MovL to its Cartesian pose."""
+    point = flow_point(cfg, name)
+    return Step(kind, label, point.pose, speed=cfg.order_speed_percent, acc=acc, joints=point.joints, name=name)
+
+
+def _movj_slot(cfg: Config, n: int, acc: int) -> Step:
+    return Step("movj", f"MovJ to gem slot P{n}", cfg.picks[n], speed=cfg.order_speed_percent, acc=acc, name=f"P{n}")
+
+
+def _wait(label: str, seconds: float) -> list:
+    return [Step("wait", f"{label} {seconds:g} s", arg=seconds)] if seconds > 0 else []
+
+
+def _part(steps: list, part: str) -> list:
+    for step in steps:
+        step.part = part
+    return steps
+
+
+def _lift_step(cfg: Config, target: tuple, mm: float, acc: int, what: str) -> list:
+    """Straight up by mm (MovL, same x, y, r) after a pick, before the next point. Nothing if mm is 0."""
+    if mm <= 0:
+        return []
+    up = (target[0], target[1], target[2] + mm, target[3])
+    return [Step("movl", f"MovL up {mm:g} mm after the {what} pick", up, speed=cfg.order_speed_percent, acc=acc,
+                 name=f"{what}_lift")]
+
+
+def gem_steps(cfg: Config, n: int, item: int = 1) -> list:
+    """STORE FLOW for one gem (status "picking"):
+    MovJ gem slot PN, suction ON, JointMovJ rest, JointMovJ drop (J1 decreases), release, JointMovJ rest (J1 increases).
+    Acceleration: empty until the suction is on, carry from there to the release, empty after it."""
     if n not in cfg.picks:
         raise PickerError(f"no pick pose {n} (configured: {sorted(cfg.picks)})")
-    pick, drop = cfg.picks[n], cfg.drop
-    picking = []
-    if first:
-        picking.append(_setup_step(cfg))
-    picking += _lift(cfg, cur, plan)
-    picking += [
-        Step("movj", f"MovJ to above pick {n}", _above_pick(cfg, pick)),
-        Step("movl", "MovL down to pick z", pick),
-        _grip_on_step(cfg),
-        Step("movl", "MovL up from pick", _above_pick(cfg, pick)),
-    ]
-    packing = [
-        Step("movj", "MovJ to safe pose", cfg.safe_pose),
-        Step("movj", "MovJ to above drop", _above(cfg, drop)),
-        Step("movl", "MovL down to drop z", drop),
-        _grip_off_step(cfg),
-        Step("movl", "MovL up to safe z", _above(cfg, drop)),
-        Step("movj", "MovJ to safe pose", cfg.safe_pose),
-    ]
-    return _tag(picking, item, "picking") + _tag(packing, item, "packing")
+    fl = _need_flow(cfg)
+    carry, empty = cfg.order_acc_carry_percent, cfg.order_acc_empty_percent
+    slot = cfg.picks[n]
+    steps = [Step("movj", f"MovJ to gem slot P{n} at z {fl.gem_approach_z:g}", (slot[0], slot[1], fl.gem_approach_z, slot[3]),
+                  speed=cfg.order_speed_percent, acc=empty, name=f"P{n}_above"),
+             Step("movl", f"MovL down to gem slot P{n}", slot, speed=cfg.order_speed_percent, acc=empty, name=f"P{n}"),
+             _grip_on_step(cfg)]
+    steps += _wait("wait after suction ON", fl.gem_grip_delay_s)
+    steps.append(Step("movl", f"MovL up to z {fl.gem_approach_z:g} after the gem pick", (slot[0], slot[1], fl.gem_approach_z, slot[3]),
+                      speed=cfg.order_speed_percent, acc=carry, name=f"P{n}_after"))
+    steps += _lift_step(cfg, cfg.picks[n], fl.gem_lift_mm, carry, "gem")
+    steps.append(_jmove(cfg, "rest", "JointMovJ to the rest point", carry))
+    steps.append(_jmove(cfg, "drop", "JointMovJ to the gem drop point (J1 decreases)", carry))
+    steps.append(_grip_off_step(cfg))
+    steps += _wait("wait after the release", fl.release_wait_s)
+    steps.append(_jmove(cfg, "rest", "JointMovJ back to the rest point (J1 increases)", empty))
+    return _tag(steps, item, "picking")
+
+
+def bow_steps(cfg: Config) -> list:
+    """AFTER THE ORDER, bow (status "packing"): bow_ready, bow_pick + suction + lift, bow_preplace, MovL +x to bow_place
+    (no release), MovL back to bow_preplace, bow_ready, bow_pick + release, bow_ready. The push (push_ready first) follows."""
+    fl = _need_flow(cfg)
+    carry, empty = cfg.order_acc_carry_percent, cfg.order_acc_empty_percent
+    steps = [_jmove(cfg, "bow_ready", "JointMovJ to the bow ready point", empty),
+             _jmove(cfg, "bow_pick", "JointMovJ to the bow point", empty),
+             _grip_on_step(cfg)]
+    steps += _wait("wait after suction ON (bow)", fl.bow_grip_delay_s)
+    steps += _lift_step(cfg, flow_point(cfg, "bow_pick").pose, fl.bow_lift_mm, carry, "bow")
+    steps.append(_jmove(cfg, "bow_preplace", "JointMovJ to the bow pre-place point", carry))
+    steps.append(_jmove(cfg, "bow_place", "MovL +x to place the bow (no release here)", carry, kind="movl"))
+    steps.append(_jmove(cfg, "bow_preplace", "MovL back to the bow pre-place point (still holding)", carry, kind="movl"))
+    steps.append(_jmove(cfg, "bow_ready", "JointMovJ back to the bow ready point (still holding)", carry))
+    steps.append(_jmove(cfg, "bow_pick", "JointMovJ to the bow point (release there)", carry))
+    steps.append(_grip_off_step(cfg))
+    steps += _wait("wait after the bow release", fl.release_wait_s)
+    steps.append(_jmove(cfg, "bow_ready", "JointMovJ to the bow ready point", empty))
+    return _part(steps, "bow")
+
+
+def push_steps(cfg: Config) -> list:
+    """Push the bag closed (status "packing"): JointMovJ push_ready, MovL +x to push_end, MovL back to push_ready."""
+    empty = cfg.order_acc_empty_percent
+    return _part([_jmove(cfg, "push_ready", "JointMovJ to the ready-to-push point", empty),
+                  _jmove(cfg, "push_end", "MovL +x to push", empty, kind="movl"),
+                  _jmove(cfg, "push_ready", "MovL back to the ready-to-push point", empty, kind="movl")], "lid")
+
+
+def conveyor_steps(cfg: Config) -> list:
+    """Conveyor (status "delivering"): the arm stands still where it is (the ready-to-push point), DO2 ON, then OFF."""
+    return _tag([
+        Step("settle", "wait until the arm stands still (RobotMode idle, pose stable)"),
+        Step("conveyor", f"conveyor DO{cfg.conveyor_do} ON for {cfg.conveyor_run_s:g} s, then OFF (verified)",
+             arg=cfg.conveyor_run_s)], 0, "delivering")
 
 
 def build_pick_plan(cfg: Config, n: int, cur: tuple) -> Plan:
-    plan = Plan(f"pick gem {n} and drop it", start=cur)
-    plan.steps += pick_and_drop_steps(cfg, n, cur, plan)
+    plan = Plan(f"store gem {n} (pick, rest, drop, rest)", start=cur)
+    plan.steps.append(_setup_step(cfg))
+    plan.steps += gem_steps(cfg, n)
     return _validate_plan(cfg, plan)
 
 
 def build_order_plan(cfg: Config, picks: list, cur: tuple) -> Plan:
-    """Several gems in one run: setup once, then the same pick sequence per gem (each starts at the safe pose)."""
     if not picks:
         raise PickerError("an order needs at least one pick")
-    plan = Plan("order: pick " + ", ".join(str(n) for n in picks), start=cur)
-    position = cur
+    plan = Plan("order: store gems " + ", ".join(str(n) for n in picks), start=cur)
+    plan.steps.append(_setup_step(cfg))
     for index, n in enumerate(picks, 1):
-        plan.steps += pick_and_drop_steps(cfg, n, position, plan, item=index, first=(index == 1))
-        position = cfg.safe_pose
+        plan.steps += gem_steps(cfg, n, index)
     return _validate_plan(cfg, plan)
+
+
+def build_cycle_plan(cfg: Config, picks: list, cur: tuple, with_bow: bool = True) -> Plan:
+    """One order = one cycle: store every gem, then the bow (unless with_bow is False), the push and the conveyor run."""
+    plan = build_order_plan(cfg, picks, cur)
+    plan.title = "cycle: store " + ", ".join(str(n) for n in picks) + (", bow" if with_bow else "") + ", push, conveyor"
+    packing = (bow_steps(cfg) if with_bow else []) + push_steps(cfg)
+    plan.steps += _tag(packing, 0, "packing") + conveyor_steps(cfg)
+    return _validate_plan(cfg, plan)
+
+
+def build_pack_plan(cfg: Config, cur: tuple) -> Plan:
+    """pack: steps 1-8 after the order (bow + push), no conveyor."""
+    plan = Plan("pack: bow + push", start=cur)
+    plan.steps.append(_setup_step(cfg))
+    plan.steps += _tag(bow_steps(cfg) + push_steps(cfg), 0, "packing")
+    return _validate_plan(cfg, plan)
+
+
+ERROR_HINTS = {
+    17: "controller rejected the target (check reach / joint limits)",
+    98: "Joint2 drive alarm (too much acceleration?)",
+    8992: "J2 software overcurrent (too much acceleration?)",
+}
+
+
+def explain_error_ids(ids) -> str:
+    return "; ".join(f"error {i}: {ERROR_HINTS[i]}" for i in ids if i in ERROR_HINTS)
+
+
+def explain_error(exc: Exception) -> str:
+    """Hints for the error ids / codes mentioned in an exception (e.g. 17 -> rejected target)."""
+    ids = []
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        ids.append(code)
+    for group in re.findall(r"error ids \[([^\]]*)\]", str(exc)):
+        ids += [int(v) for v in re.findall(r"-?\d+", group)]
+    return explain_error_ids(dict.fromkeys(ids))
+
+
+def build_conveyor_plan(cfg: Config, seconds: float) -> Plan:
+    if not 0.5 <= seconds <= 60.0:
+        raise PickerError(f"--seconds {seconds} refused (allowed 0.5..60)")
+    plan = Plan(f"conveyor DO{cfg.conveyor_do} test for {seconds:g} s (the arm does not move)")
+    plan.steps += [Step("settle", "check the arm stands still (RobotMode idle, pose stable)"),
+                   Step("conveyor", f"conveyor DO{cfg.conveyor_do} ON for {seconds:g} s, then OFF (verified)",
+                        arg=seconds)]
+    return plan
+
+
+GOTO_USAGE = "goto <rest|drop|bow_ready|bow_pick|bow_preplace|bow_place|push_ready|push_end> | goto pick N (= gem slot PN)"
 
 
 def parse_goto(cfg: Config, tokens: list) -> tuple:
-    """['pick','3'] -> ('pick', 3); ['safe'] -> ('safe', None); ['above','drop'] -> ('above', 'drop')."""
+    """['rest'] -> ('point', 'rest'); ['pick','3'] / ['p3'] -> ('slot', 3)."""
     words = [t.lower() for t in tokens]
-    usage = "goto pick N | safe | drop | above N | above drop | approach N --dz D"
-    if words == ["safe"]:
-        return "safe", None
-    if words == ["drop"]:
-        return "drop", None
-    if len(words) == 2 and words[0] in ("pick", "above", "approach"):
-        if words[0] == "above" and words[1] == "drop":
-            return "above", "drop"
+    if len(words) == 1 and words[0] in FLOW_POINTS:
+        _need_flow(cfg)
+        return "point", words[0]
+    if len(words) == 2 and words[0] in ("pick", "slot", "p") or (len(words) == 1 and re.fullmatch(r"p\d+", words[0])):
+        text = words[1] if len(words) == 2 else words[0][1:]
         try:
-            n = int(words[1])
+            n = int(text)
         except ValueError:
-            raise PickerError(f"bad goto target {tokens!r}; use: {usage}") from None
+            raise PickerError(f"bad goto target {tokens!r}; use: {GOTO_USAGE}") from None
         if n not in cfg.picks:
             raise PickerError(f"no pick pose {n} (configured: {sorted(cfg.picks)})")
-        return words[0], n
-    raise PickerError(f"bad goto target {tokens!r}; use: {usage}")
-
-
-APPROACH_XY_TOL_MM = 2.0
-APPROACH_MIN_DZ_MM = 5.0
-
-
-def build_approach_plan(cfg: Config, n: int, dz, cur: tuple) -> Plan:
-    """MovL straight to (pick N x, y, pick z + dz, r). Only if the current XY is already over pick N."""
-    if dz is None:
-        raise PickerError("goto approach N needs --dz D (mm above the pick z, at least 5)")
-    if not math.isfinite(dz) or dz < APPROACH_MIN_DZ_MM:
-        raise PickerError(f"--dz {dz} refused: D must be at least {APPROACH_MIN_DZ_MM:g} mm above the pick z")
-    pick = cfg.picks[n]
-    off = math.hypot(cur[0] - pick[0], cur[1] - pick[1])
-    if off > APPROACH_XY_TOL_MM:
-        raise PickerError(f"refused: the arm is {off:.1f} mm away from pick {n} in XY (limit {APPROACH_XY_TOL_MM:g} mm). "
-                          f"Run 'goto above {n}' first")
-    plan = Plan(f"goto approach {n} --dz {dz:g}", start=cur)
-    plan.steps.append(_setup_step(cfg))
-    plan.steps.append(Step("movl", f"MovL straight to pick {n} z + {dz:g} mm", (pick[0], pick[1], pick[2] + dz, pick[3])))
-    return _validate_plan(cfg, plan)
+        return "slot", n
+    raise PickerError(f"bad goto target {tokens!r}; use: {GOTO_USAGE}")
 
 
 def build_goto_plan(cfg: Config, tokens: list, cur: tuple, dz=None) -> Plan:
+    """goto: ONE move to the named point (JointMovJ for a taught flow point, MovJ for a gem slot), at setup speed."""
     kind, which = parse_goto(cfg, tokens)
-    if kind == "approach":
-        return build_approach_plan(cfg, which, dz, cur)
     if dz is not None:
-        raise PickerError("--dz is only used with 'goto approach N'")
+        raise PickerError("--dz is not used any more: goto goes exactly to the taught point")
     plan = Plan("goto " + " ".join(tokens), start=cur)
     plan.steps.append(_setup_step(cfg))
-    plan.steps += _lift(cfg, cur, plan)
-    if kind == "safe":
-        plan.steps.append(Step("movj", "MovJ to safe pose", cfg.safe_pose))
+    if kind == "slot":
+        plan.steps.append(Step("movj", f"MovJ to gem slot P{which}", cfg.picks[which], name=f"P{which}"))
     else:
-        pose = cfg.drop if (kind == "drop" or which == "drop") else cfg.picks[which]
-        name = "drop" if pose is cfg.drop else f"pick {which}"
-        above = _above(cfg, pose) if pose is cfg.drop else _above_pick(cfg, pose)
-        plan.steps.append(Step("movj", f"MovJ to above {name}", above))
-        if kind in ("pick", "drop"):
-            plan.steps.append(Step("movl", f"MovL down to {name} z", pose))
+        point = flow_point(cfg, which)
+        plan.steps.append(Step("jointmovj", f"JointMovJ to {which}", point.pose, joints=point.joints, name=which))
     return _validate_plan(cfg, plan)
 
 
@@ -355,18 +559,89 @@ def build_grip_plan(cfg: Config, state: str) -> Plan:
     return plan
 
 
+def is_order_plan(plan: Plan) -> bool:
+    return any(step.speed for step in plan.steps)
+
+
+def can_blend(cfg: Config, step: Step, nxt) -> bool:
+    """A travel move is CP-blended into the next one only if that is a travel move too, with the same speed and
+    acceleration (nothing may be changed while a move is still running). Vertical moves never are."""
+    return (cfg.order_cp_ratio > 0 and step.travel and nxt is not None and nxt.travel
+            and nxt.kind in ("movl", "movj") and (nxt.speed, nxt.acc) == (step.speed, step.acc))
+
+
+def step_text(step: Step, blend: bool = False) -> str:
+    """'<label> -> (x, y, z, r)  [MovL, speed 20 %, acc 60 %]' (the motion part only for order moves)."""
+    text = step.label + (f" -> {fmt(step.target)}" if step.target else "")
+    if step.joints:
+        text += f" joints {fmt(step.joints)}"
+    if step.kind in ("movl", "movj", "jointmovj") and step.speed:
+        extra = ", CP blend into next" if blend else ""
+        cmd = {"movl": "MovL", "movj": "MovJ", "jointmovj": "JointMovJ"}[step.kind]
+        text += f"  [{cmd}, speed {step.speed} %, acc {step.acc} %{extra}]"
+    return text
+
+
+def _move_time(dist: float, speed: float, acc: float) -> float:
+    v = EST_FULL_SPEED_MM_S * speed / 100.0
+    a = EST_FULL_ACC_MM_S2 * acc / 100.0
+    if dist <= 0.0:
+        return 0.0
+    if dist >= v * v / a:
+        return dist / v + v / a
+    return 2.0 * math.sqrt(dist / a)
+
+
+def estimate_plan(cfg: Config, plan: Plan, blend: bool = True) -> tuple:
+    """Rough time estimate (see EST_* constants): ([(step index, seconds), ...], total seconds). Setup is not
+    counted. A CP-blended chain of travel moves is one continuous path (one accel + one decel, one stop)."""
+    pos = plan.start or cfg.safe_pose
+    speed, acc = cfg.speed_percent, cfg.acc_percent
+    times, total, chain = [], 0.0, 0.0
+    for index, step in enumerate(plan.steps):
+        if step.kind in ("grip_on", "grip_off"):
+            t = (cfg.vacuum_pulse_s if step.kind == "grip_on" else cfg.release_pulse_s) + 3 * EST_DO_S
+        elif step.kind in ("wait", "conveyor"):
+            t = step.arg + (3 * EST_DO_S if step.kind == "conveyor" else 0.0)
+        elif step.kind == "settle":
+            t = 0.2
+        elif step.kind in ("movl", "movj", "jointmovj"):
+            speed, acc = step.speed or speed, step.acc or acc
+            chain += math.dist(pos[:3], step.target[:3])
+            pos = step.target
+            nxt = plan.steps[index + 1] if index + 1 < len(plan.steps) else None
+            if blend and can_blend(cfg, step, nxt):
+                times.append((index, 0.0))
+                continue
+            t, chain = _move_time(chain, speed, acc) + EST_STOP_S, 0.0
+        else:
+            t = 0.0
+        times.append((index, t))
+        total += t
+    return times, total
+
+
 def format_plan(cfg: Config, plan: Plan) -> list:
     lines = [f"PLAN: {plan.title}",
-             f"  robot {cfg.robot_ip}, User {cfg.user_frame} / Tool {cfg.tool_frame}, speed {cfg.speed_percent} % "
-             f"(cap {HARD_SPEED_CAP} %), z limits {cfg.z_min:.2f}..{cfg.z_max:.2f}, safe z {cfg.safe_z:.2f}"]
+             f"  robot {cfg.robot_ip}, User {cfg.user_frame} / Tool {cfg.tool_frame}, setup speed {cfg.speed_percent} % "
+             f"(cap {HARD_SPEED_CAP} %), z limits {cfg.z_min:.2f}..{cfg.z_max:.2f}"]
+    order = is_order_plan(plan)
+    if order:
+        lines.append(f"  order speed {cfg.order_speed_percent} % (cap {ORDER_SPEED_CAP} %), acc carry "
+                     f"{cfg.order_acc_carry_percent} % / empty {cfg.order_acc_empty_percent} % (cap {ORDER_ACC_CAP} %), "
+                     f"no CP blending")
     if plan.start:
         lines.append(f"  current pose {fmt(plan.start)}")
     for note in plan.notes:
         lines.append(f"  note: {note}")
     total = len(plan.steps)
     for index, step in enumerate(plan.steps, 1):
-        target = f"  -> {fmt(step.target)}" if step.target else ""
-        lines.append(f"  [{index:>2}/{total}] {step.label}{target}")
+        nxt = plan.steps[index] if index < total else None
+        lines.append(f"  [{index:>2}/{total}] {step_text(step, can_blend(cfg, step, nxt))}")
+    if order:
+        _, est = estimate_plan(cfg, plan)
+        lines.append(f"  estimated time ~{est:.1f} s (rough model, setup not counted; if the firmware refuses "
+                     f"CP: ~{estimate_plan(cfg, plan, blend=False)[1]:.1f} s)")
     return lines
 
 
@@ -426,7 +701,7 @@ def preflight(robot, cfg: Config, out=_print) -> tuple:
     return robot.get_pose()
 
 
-def _do_setup(robot, cfg: Config, out) -> None:
+def _do_setup(robot, cfg: Config, out, speed: float = 0.0, cap: int = HARD_SPEED_CAP) -> None:
     try:
         robot.enable()
     except mg400.RobotError as exc:
@@ -435,42 +710,187 @@ def _do_setup(robot, cfg: Config, out) -> None:
         out(f"(EnableRobot refused [{exc.code}] but RobotMode is already 5: continuing) ", end="")
     robot.wait_enabled()          # RobotMode() must be 5 (enabled, idle) before any move is queued
     robot.select_frames(cfg.user_frame, cfg.tool_frame)
-    robot.set_speed(cfg.speed_percent)
+    robot.set_speed(int(round(speed or cfg.speed_percent)), cap)
     if not robot.set_acc(cfg.acc_percent):
         out("(acceleration not accepted by the firmware, using its default) ", end="")
 
 
+def _stamp() -> str:
+    return datetime.now().strftime("%H:%M:%S.%f")[:-3]
+
+
+def _sleep_abortable(robot, sleep, seconds: float, slice_s: float = 0.1, check=None) -> None:
+    """Sleep in slices so that an E-STOP (robot.abort) or a failed check() stops the wait at once."""
+    for _ in range(max(1, int(math.ceil(seconds / slice_s)))):
+        if robot.abort.is_set():
+            raise mg400.Aborted("stopped (E-STOP) during a wait")
+        if check is not None:
+            check()
+        sleep(min(slice_s, seconds))
+
+
+def wait_stopped_at_safe_z(robot, cfg: Config, timeout: float = STOPPED_TIMEOUT_S) -> tuple:
+    """The conveyor's precondition: RobotMode idle (5) and the pose unchanged over two polls (wherever the arm is).
+    Returns the pose; raises PickerError (never starts anything) otherwise."""
+    deadline = time.monotonic() + timeout
+    last, still = None, 0
+    pose, mode = None, None
+    while time.monotonic() < deadline:
+        if robot.abort.is_set():
+            raise mg400.Aborted("stopped (E-STOP) while waiting for the arm to stand still")
+        pose, mode = robot.get_pose(), robot.robot_mode()
+        if mode == MODE_ERROR:
+            raise PickerError(f"robot alarm (RobotMode 9) before the conveyor, error ids {robot.error_ids()}")
+        if mode in STILL_MODES and last is not None and math.dist(pose[:3], last[:3]) < mg400.STILL_MM:
+            still += 1
+            if still >= 2:
+                return pose
+        else:
+            still = 0
+        last = pose
+        time.sleep(0.05)
+    raise PickerError(f"refused: the arm is not standing still (RobotMode {mode}, pose {fmt(pose) if pose else '?'}) "
+                      f"after {timeout:g} s: the conveyor must never start while the arm moves")
+
+
+def run_conveyor(robot, cfg: Config, seconds: float, sleep, out) -> None:
+    """DO<conveyor> ON for `seconds`, then OFF - always OFF again (finally), also on E-STOP or if the arm starts
+    moving. The OFF is read back with GetDO when the firmware supports it."""
+    do = cfg.conveyor_do
+    wait_stopped_at_safe_z(robot, cfg)
+
+    def arm_still():
+        mode = robot.robot_mode()
+        if mode not in STILL_MODES:
+            raise PickerError(f"the arm left idle (RobotMode {mode}) while the conveyor ran: conveyor stopped")
+    try:
+        robot.set_do(do, True)
+        out(f"{_stamp()} DO{do} ON (conveyor) ... ", end="")
+        _sleep_abortable(robot, sleep, seconds, check=arm_still)
+    finally:
+        try:
+            robot.set_do(do, False)
+        except MG400Error:
+            robot.set_do(do, False)          # one retry; a second failure propagates (the caller stops everything)
+        out(f"{_stamp()} DO{do} OFF (conveyor) ... ", end="")
+    state = robot.get_do(do)
+    if state is None:
+        out(f"(DO{do} read-back not supported by the firmware: the OFF command was accepted) ", end="")
+    elif state != 0:
+        raise PickerError(f"DO{do} still reads ON after the OFF command: switch the conveyor off by hand")
+    else:
+        out(f"DO{do} read back OFF ", end="")
+
+
+def _apply_motion(robot, cfg: Config, step: Step, blend: bool, state: dict, out) -> None:
+    """Order moves only: SpeedFactor / AccJ+AccL / CP, each sent only when it changes. Called with the arm standing
+    still (never while a blended chain is running)."""
+    if not step.speed:
+        return
+    if state["speed"] != step.speed:
+        robot.set_speed(int(step.speed), ORDER_SPEED_CAP)
+        state["speed"] = step.speed
+    if step.acc and state["acc"] != step.acc:
+        if not 1 <= step.acc <= ORDER_ACC_CAP:
+            raise PickerError(f"acceleration {step.acc} % refused (cap {ORDER_ACC_CAP} %)")
+        if not robot.set_acc(step.acc):
+            out("(acceleration not accepted by the firmware) ", end="")
+        state["acc"] = step.acc
+    if state["cp_ok"]:
+        want = cfg.order_cp_ratio if blend else 0
+        if state["cp"] != want:
+            if robot.set_cp(want):
+                state["cp"] = want
+            else:
+                state["cp_ok"] = False
+                out("(CP refused by the firmware: no blending, every move stops) ", end="")
+
+
 def execute(robot, cfg: Config, plan: Plan, step_mode: bool = False, input_fn=input, out=_print,
-            sleep=time.sleep, on_step=None) -> None:
-    """Run a plan step by step. on_step(index, total, step) is called before each step (it may raise to stop)."""
+            sleep=time.sleep, on_step=None) -> float:
+    """Run a plan step by step. on_step(index, total, step) is called before each step (it may raise to stop).
+    Order travel moves at safe height are sent back to back with CP blending (no stop at the corner); every other
+    move is waited for (arrival checked) before the next step. Returns the elapsed time in seconds."""
     gripper = Gripper(robot, cfg, sleep)
     total = len(plan.steps)
+    state = {"speed": None, "acc": None, "cp": None, "cp_ok": True}
+    in_flight = False                 # a blended travel move is still running: only the next travel move may follow
+    t0 = time.monotonic()
     for index, step in enumerate(plan.steps, 1):
         if on_step is not None:
             on_step(index, total, step)
+        nxt = plan.steps[index] if index < total else None
+        blend = not step_mode and state["cp_ok"] and can_blend(cfg, step, nxt)
         if step_mode:
-            target = f" -> {fmt(step.target)}" if step.target else ""
-            answer = input_fn(f"  step {index}/{total}: {step.label}{target}  Do it? [y/N] ")
+            answer = input_fn(f"  step {index}/{total}: {step_text(step)}  Do it? [y/N] ")
             if answer.strip().lower() not in ("y", "yes"):
                 raise PlanDeclined(f"stopped before step {index}/{total}")
-        out(f"[{index}/{total}] {step.label} ... ", end="")
+        out(f"[{index}/{total}] {step_text(step, blend)} ... ", end="")
         try:
             if step.kind == "setup":
-                _do_setup(robot, cfg, out)
-            elif step.kind in ("movl", "movj"):
+                _do_setup(robot, cfg, out, step.arg)
+                state.update(speed=int(round(step.arg or cfg.speed_percent)), acc=cfg.acc_percent)
+            elif step.kind == "speed":
+                robot.set_speed(int(round(step.arg)))
+                state["speed"] = int(round(step.arg))
+            elif step.kind in ("movl", "movj", "jointmovj"):
                 check_target(cfg, step.target, f"step {index}")
-                (robot.mov_l if step.kind == "movl" else robot.mov_j)(*step.target)
+                if not in_flight:
+                    _apply_motion(robot, cfg, step, blend, state, out)
+                    blend = blend and state["cp_ok"]
+                    send = {"movl": robot.mov_l, "movj": robot.mov_j,
+                            "jointmovj": lambda *_: robot.joint_mov_j(*step.joints)}[step.kind]
+                else:
+                    send = robot.mov_l_queued if step.kind == "movl" else robot.mov_j_queued
+                send(*step.target)
+                if blend:
+                    in_flight = True
+                    out("queued")
+                    continue
                 robot.wait_until_arrived(step.target, cfg.arrive_tol_mm, cfg.arrive_tol_deg, cfg.move_timeout_s)
+                in_flight = False
             elif step.kind == "grip_on":
                 gripper.on()
             elif step.kind == "grip_off":
                 gripper.off()
+            elif step.kind == "wait":
+                _sleep_abortable(robot, sleep, step.arg)
+            elif step.kind == "note":
+                pass
+            elif step.kind == "settle":
+                wait_stopped_at_safe_z(robot, cfg)
+            elif step.kind == "conveyor":
+                run_conveyor(robot, cfg, step.arg, sleep, out)
             else:
                 raise PickerError(f"unknown step kind {step.kind!r}")
         except BaseException:
             out("FAILED")
             raise
         out("OK")
+    if state["cp_ok"] and state["cp"]:
+        robot.set_cp(0)               # leave no blending behind for goto / maintenance moves
+    elapsed = time.monotonic() - t0
+    if is_order_plan(plan):
+        out(f"total time {elapsed:.1f} s ({plan.title}, order speed {cfg.order_speed_percent} %)")
+    return elapsed
+
+
+def alarm_and_still(robot, polls: int = 3, gap_s: float = 0.15) -> bool:
+    """True if the robot is in alarm (RobotMode 9) and its pose does not change: nothing moves, so no stop command
+    (and above all no EmergencyStop) is needed. Never raises."""
+    try:
+        if robot.robot_mode() != MODE_ERROR:
+            return False
+        last = robot.get_pose()
+        for _ in range(polls - 1):
+            time.sleep(gap_s)
+            pose = robot.get_pose()
+            if math.dist(pose[:3], last[:3]) >= mg400.STILL_MM or abs(pose[3] - last[3]) > 0.2:
+                return False
+            last = pose
+        return robot.robot_mode() == MODE_ERROR
+    except MG400Error:
+        return False
 
 
 def abort_safely(robot, cfg: Config, out, reason: str) -> None:
@@ -479,13 +899,16 @@ def abort_safely(robot, cfg: Config, out, reason: str) -> None:
     out(f"!! {reason}")
     latched = False
     if robot.motion_sent:
-        text, latched = robot.stop_motion()
-        out(f"!! {text}")
-    failures = robot.outputs_off([cfg.vacuum_do, cfg.blow_do])
+        if alarm_and_still(robot):
+            out("!! robot is in alarm and not moving: no stop command sent (no EmergencyStop)")
+        else:
+            text, latched = robot.stop_motion()     # normal stop first; EmergencyStop only if that is refused
+            out(f"!! {text}")
+    failures = robot.outputs_off([cfg.conveyor_do, cfg.vacuum_do, cfg.blow_do])
     for failure in failures:
         out(f"!! {failure}")
     if not failures:
-        out(f"!! DO{cfg.vacuum_do} and DO{cfg.blow_do} are OFF")
+        out(f"!! DO{cfg.conveyor_do} (conveyor), DO{cfg.vacuum_do} and DO{cfg.blow_do} are OFF")
     if robot.gem_possibly_held:
         out("!! WARNING: the gem may STILL BE HELD. The valve latches, so switching DO9/DO10 OFF does not release it, and "
             "DO10 was NOT pulsed (that would drop it wherever the arm is). To release it: move the arm over a safe "
@@ -547,7 +970,7 @@ def parse_assume_pose(text: str | None, cfg: Config) -> tuple:
             raise PickerError("--assume-pose expects exactly 4 numbers x,y,z,r")
         return values
     # default for the dry run: parked over the safe-pose XY, low, so that the lift step is shown
-    return (cfg.safe_pose[0], cfg.safe_pose[1], 0.0, cfg.safe_pose[3])
+    return tuple(_need_flow(cfg).points['rest'].pose) if cfg.flow else tuple(cfg.safe_pose)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -563,7 +986,9 @@ def build_parser() -> argparse.ArgumentParser:
                             help="skip the 'Run? [y/N]' question")
         parser.add_argument("--step", action="store_true", default=argparse.SUPPRESS if suppress else False,
                             help="ask before every single step")
-        parser.add_argument("--speed", type=int, default=default, help=f"speed percent (max {HARD_SPEED_CAP})")
+        parser.add_argument("--speed", type=int, default=default,
+                            help=f"pick: order speed percent (max {ORDER_SPEED_CAP}); goto: speed percent "
+                                 f"(max {HARD_SPEED_CAP})")
         parser.add_argument("--assume-pose", default=default, metavar="X,Y,Z,R",
                             help="dry run only: pretend the robot is at this pose")
         parser.add_argument("--log-dir", default=default or DEFAULT_LOG_DIR, help="where robot_<time>.log is written")
@@ -575,18 +1000,65 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     for name, text in (("status", "connect and print pose / mode / alarms"), ("clear", "ClearError() and print state")):
         add_common(sub.add_parser(name, help=text), suppress=True)
-    pick = sub.add_parser("pick", help="pick gem N and drop it")
+    pick = sub.add_parser("pick", help="store flow for gem N: pick, rest, drop, rest")
     add_common(pick, suppress=True)
     pick.add_argument("n", type=int, help="gem number 1..9")
-    goto = sub.add_parser("goto", help="pick N | safe | drop | above N | above drop")
+    goto = sub.add_parser("goto", help="ONE move to a taught point: rest | drop | bow_ready | bow_pick | bow_preplace | "
+                                       "bow_place | push_ready | push_end | pick N")
     add_common(goto, suppress=True)
     goto.add_argument("target", nargs="+")
-    goto.add_argument("--dz", type=float, default=None, metavar="D",
-                      help="approach only: mm above the pick z (at least 5)")
+    goto.add_argument("--dz", type=float, default=None, help=argparse.SUPPRESS)
+    pack = sub.add_parser("pack", help="bow + push only (steps 1-8 after the order)")
+    add_common(pack, suppress=True)
+    conveyor = sub.add_parser("conveyor", help="conveyor test: DO ON for --seconds, then OFF")
+    add_common(conveyor, suppress=True)
+    conveyor.add_argument("--seconds", type=float, default=None, help="run time (default conveyor_run_s)")
+    cycle = sub.add_parser("cycle", help="full order cycle for slot N: store flow, bow, push, conveyor")
+    add_common(cycle, suppress=True)
+    cycle.add_argument("n", type=int, help="gem slot 1..9")
+    stock_p = sub.add_parser("stock", help="show the tray the running robot_server.py tracks (gems P1-P9, bow); "
+                                           "'stock reset' after refilling the real gems and bow")
+    add_common(stock_p, suppress=True)
+    stock_p.add_argument("action", nargs="?", choices=("show", "reset"), default="show")
+    stock_p.add_argument("--server-host", default="127.0.0.1", help="robot_server.py address (default 127.0.0.1)")
+    stock_p.add_argument("--server-port", type=int, default=5005, help="robot_server.py port (default 5005)")
     grip = sub.add_parser("grip", help="suction on/off")
     add_common(grip, suppress=True)
     grip.add_argument("state", choices=("on", "off"))
     return parser
+
+
+def _stock_command(args, out) -> int:
+    """Ask the running robot_server.py for the tray ("stock") or reset it ("stock reset"). The server owns the state."""
+    import socket
+    message = {"type": "stock_reset" if args.action == "reset" else "stock", "requestId": "cli"}
+    hello = {"type": "client_hello", "role": "tool"}
+    try:
+        with socket.create_connection((args.server_host, args.server_port), timeout=3.0) as sock:
+            sock.settimeout(5.0)
+            sock.sendall((json.dumps(hello) + "\n" + json.dumps(message) + "\n").encode())
+            buf = b""
+            while True:
+                data = sock.recv(4096)
+                if not data:
+                    out("ERROR: the server closed the connection without answering")
+                    return 1
+                buf += data
+                *lines, buf = buf.split(b"\n")
+                for line in lines:
+                    try:
+                        reply = json.loads(line.decode("utf-8"))
+                    except ValueError:
+                        continue
+                    if reply.get("type") == "stock":
+                        slots = reply["slots"]
+                        out(("TRAY RESET: " if args.action == "reset" else "tray: ")
+                            + f"{reply['gems_left']}/9 gems left, bow {reply['bow']}")
+                        out("  " + "  ".join(f"P{n}:{slots[str(n)]}" for n in range(1, 10)))
+                        return 0
+    except OSError as exc:
+        out(f"ERROR: cannot reach robot_server.py at {args.server_host}:{args.server_port}: {exc}")
+        return 1
 
 
 def run(argv=None, link_factory=None, input_fn=input, out=_print, sleep=time.sleep) -> int:
@@ -594,13 +1066,18 @@ def run(argv=None, link_factory=None, input_fn=input, out=_print, sleep=time.sle
     try:
         cfg = load_config(args.config)
         if args.speed is not None:
-            cfg = validate_config(dataclasses.replace(cfg, speed_percent=args.speed))
-        if args.command == "pick" and args.n not in cfg.picks:
+            key = "order_speed_percent" if args.command in ("pick", "pack", "cycle") else "speed_percent"
+            cfg = validate_config(dataclasses.replace(cfg, **{key: args.speed}))
+        if args.command in ("pack", "cycle"):
+            _need_flow(cfg)
+        if args.command in ("pick", "cycle") and args.n not in cfg.picks:
             raise PickerError(f"no pick pose {args.n} (configured: {sorted(cfg.picks)})")
     except PickerError as exc:
         out(f"ERROR: {exc}")
         return 1
 
+    if args.command == "stock":                      # talks to the running server only, never to the robot
+        return _stock_command(args, out)
     if args.dry_run:
         return _dry_run(args, cfg, out)
 
@@ -624,7 +1101,8 @@ def run(argv=None, link_factory=None, input_fn=input, out=_print, sleep=time.sle
         abort_safely(robot, cfg, out, "Ctrl+C")
         return 130
     except (MG400Error, PickerError) as exc:
-        out(f"ERROR: {exc}")
+        hint = explain_error(exc)
+        out(f"ERROR: {exc}" + (f" ({hint})" if hint else ""))
         abort_safely(robot, cfg, out, "error: stopping")
         return 1
     except Exception as exc:     # noqa: BLE001 - any exception must stop the arm
@@ -645,12 +1123,25 @@ def _dispatch(args, cfg: Config, robot, input_fn, out, sleep) -> None:
         return
     if args.command == "grip":
         plan = build_grip_plan(cfg, args.state)
+    elif args.command == "conveyor":
+        preflight(robot, cfg, out)             # refuses on an alarm or a busy (moving) robot
+        plan = build_conveyor_plan(cfg, args.seconds or cfg.conveyor_run_s)
     else:
         cur = preflight(robot, cfg, out)
-        plan = build_pick_plan(cfg, args.n, cur) if args.command == "pick" else build_goto_plan(cfg, args.target, cur, args.dz)
+        plan = _motion_plan(args, cfg, cur)
     confirm(format_plan(cfg, plan), input_fn, out, args.yes)
     execute(robot, cfg, plan, args.step, input_fn, out, sleep)
     out("done.")
+
+
+def _motion_plan(args, cfg: Config, cur: tuple) -> Plan:
+    if args.command == "pick":
+        return build_pick_plan(cfg, args.n, cur)
+    if args.command == "cycle":
+        return build_cycle_plan(cfg, [args.n], cur)
+    if args.command == "pack":
+        return build_pack_plan(cfg, cur)
+    return build_goto_plan(cfg, args.target, cur, args.dz)
 
 
 def _dry_run(args, cfg: Config, out) -> int:
@@ -661,13 +1152,11 @@ def _dry_run(args, cfg: Config, out) -> int:
             return 0
         if args.command == "grip":
             plan = build_grip_plan(cfg, args.state)
+        elif args.command == "conveyor":
+            plan = build_conveyor_plan(cfg, args.seconds or cfg.conveyor_run_s)
         else:
             cur = parse_assume_pose(args.assume_pose, cfg)
-            if args.command == "goto" and not args.assume_pose and args.target[0].lower() == "approach":
-                kind, which = parse_goto(cfg, args.target)      # default: pretend we are already above pick N
-                cur = _above_pick(cfg, cfg.picks[which])
-            plan = (build_pick_plan(cfg, args.n, cur) if args.command == "pick"
-                    else build_goto_plan(cfg, args.target, cur, args.dz))
+            plan = _motion_plan(args, cfg, cur)
             plan.notes.insert(0, "DRY RUN: the current pose is assumed (see --assume-pose), the robot is not contacted")
     except PickerError as exc:
         out(f"ERROR: {exc}")

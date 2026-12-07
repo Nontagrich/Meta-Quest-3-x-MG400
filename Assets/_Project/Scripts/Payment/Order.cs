@@ -30,8 +30,15 @@ namespace GemStore.Payment
         public int total;
         public DateTime time;
 
+        // Gift wrap (optional, added by the Gift Experience step): giftWrap is false and the rest are unset for a plain order.
+        public bool giftWrap;
+        public string giftBoxStyle;
+        public string giftRibbon;
+        public string giftMessage;
+        public int giftPrice;
+
         /// <summary>Builds an order from cart entries (gem + setting + metal). The robot still only needs shape + color to pick the gem.</summary>
-        public static Order FromConfigs(string orderId, IReadOnlyList<JewelryConfig> configs, int total, DateTime time)
+        public static Order FromConfigs(string orderId, IReadOnlyList<JewelryConfig> configs, int total, DateTime time, GiftWrapOptions gift = null)
         {
             var order = new Order { orderId = orderId, total = total, time = time };
             foreach (JewelryConfig config in configs)
@@ -40,10 +47,11 @@ namespace GemStore.Payment
                 order.items.Add(new OrderItem { gemId = gem.Id, shape = gem.Shape, color = gem.GemColor, setting = config.setting, metal = config.metal, slot = GemShowcase.SlotNumberOf(gem), price = config.TotalPrice });
             }
 
+            ApplyGift(order, gift);
             return order;
         }
 
-        public static Order FromGems(string orderId, IReadOnlyList<GemData> gems, int total, DateTime time)
+        public static Order FromGems(string orderId, IReadOnlyList<GemData> gems, int total, DateTime time, GiftWrapOptions gift = null)
         {
             var order = new Order { orderId = orderId, total = total, time = time };
             foreach (GemData gem in gems)
@@ -51,7 +59,49 @@ namespace GemStore.Payment
                 order.items.Add(new OrderItem { gemId = gem.Id, shape = gem.Shape, color = gem.GemColor, slot = GemShowcase.SlotNumberOf(gem), price = gem.Price });
             }
 
+            ApplyGift(order, gift);
             return order;
+        }
+
+        private static void ApplyGift(Order order, GiftWrapOptions gift)
+        {
+            if (gift == null || !gift.enabled)
+            {
+                return;
+            }
+
+            order.giftWrap = true;
+            order.giftBoxStyle = gift.boxStyle.ToString();
+            order.giftRibbon = gift.ribbon.ToString();
+            order.giftMessage = gift.message.ToString();
+            order.giftPrice = gift.GiftPrice;
+        }
+
+        /// <summary>The gift choice stored in this order, or null when it was not gift wrapped.</summary>
+        public GiftWrapOptions ToGiftOptions()
+        {
+            if (!giftWrap)
+            {
+                return null;
+            }
+
+            var gift = new GiftWrapOptions { enabled = true };
+            if (Enum.TryParse(giftBoxStyle, out GiftBoxStyle style))
+            {
+                gift.boxStyle = style;
+            }
+
+            if (Enum.TryParse(giftRibbon, out GiftRibbonColor ribbon))
+            {
+                gift.ribbon = ribbon;
+            }
+
+            if (Enum.TryParse(giftMessage, out GiftMessage message))
+            {
+                gift.message = message;
+            }
+
+            return gift;
         }
 
         /// <summary>
@@ -82,7 +132,19 @@ namespace GemStore.Payment
             }
 
             sb.Append("],\"total\":").Append(total.ToString(CultureInfo.InvariantCulture));
-            sb.Append(",\"time\":\"").Append(time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)).Append("\"}");
+            sb.Append(",\"time\":\"").Append(time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)).Append('"');
+
+            // Optional extra fields: only present when the order was gift wrapped, so a plain order's JSON is unchanged.
+            if (giftWrap)
+            {
+                sb.Append(",\"giftWrap\":true");
+                sb.Append(",\"giftBoxStyle\":\"").Append(Escape(giftBoxStyle)).Append('"');
+                sb.Append(",\"giftRibbon\":\"").Append(Escape(giftRibbon)).Append('"');
+                sb.Append(",\"giftMessage\":\"").Append(Escape(giftMessage)).Append('"');
+                sb.Append(",\"giftPrice\":").Append(giftPrice.ToString(CultureInfo.InvariantCulture));
+            }
+
+            sb.Append('}');
             return sb.ToString();
         }
 

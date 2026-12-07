@@ -11,6 +11,32 @@ namespace GemStore.Network
 
         private static readonly Regex Ipv4 = new Regex(@"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$", RegexOptions.Compiled);
 
+#if UNITY_EDITOR
+        // In the Editor the address lives only for this Editor session (SessionState). The PlayerPrefs keys above belong to device
+        // builds, so an old headset address can never leak into Play Mode: without an address set in this session the link uses 127.0.0.1:5005.
+        public const string EditorDefaultHost = "127.0.0.1";
+        public const int EditorDefaultPort = 5005;
+        private const string EditorHostKey = "GemStore.Editor.RobotHost";
+        private const string EditorPortKey = "GemStore.Editor.RobotPort";
+
+        public static bool HasSaved => UnityEditor.SessionState.GetInt(EditorPortKey, 0) != 0;
+
+        public static string SavedHost => UnityEditor.SessionState.GetString(EditorHostKey, string.Empty);
+
+        public static int SavedPort => UnityEditor.SessionState.GetInt(EditorPortKey, 0);
+
+        public static void Save(string host, int port)
+        {
+            UnityEditor.SessionState.SetString(EditorHostKey, host);
+            UnityEditor.SessionState.SetInt(EditorPortKey, port);
+        }
+
+        public static void ClearSaved()
+        {
+            UnityEditor.SessionState.EraseString(EditorHostKey);
+            UnityEditor.SessionState.EraseInt(EditorPortKey);
+        }
+#else
         public static bool HasSaved => PlayerPrefs.HasKey(HostKey) && PlayerPrefs.HasKey(PortKey);
 
         public static string SavedHost => PlayerPrefs.GetString(HostKey, string.Empty);
@@ -30,6 +56,7 @@ namespace GemStore.Network
             PlayerPrefs.DeleteKey(PortKey);
             PlayerPrefs.Save();
         }
+#endif
 
         /// <summary>Parses "a.b.c.d:port" (the port is optional and then <paramref name="defaultPort"/>). IPv4 addresses only (numeric keypad).</summary>
         public static bool TryParse(string text, int defaultPort, out string host, out int port, out string error)
