@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MG400 Digital Twin (read-only)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <!-- full-screen 3D view; every panel floats over it -->
+  <div id="view">
+    <canvas id="canvas"></canvas>
+    <div id="labels"></div><div id="tip" hidden></div>
+  </div>
+  <div id="grain" aria-hidden="true"></div>
+
+  <header id="head">
+    <div class="brand"><span class="logo"></span><h1><b>MG400</b> Digital Twin</h1><span class="sub">Gem Store packing station · read-only</span></div>
+    <div id="conn"><span id="dot" class="dot"></span><b id="conn-text">connecting...</b></div>
+    <div class="head-right">
+      <span id="clock-date"></span><span class="sep"></span><span id="clock-time"></span>
+      <div class="theme-seg" id="theme-seg" role="group" aria-label="Theme">
+        <button data-theme="dark" title="dark control room">Dark</button><button data-theme="light" title="light">Light</button><button data-theme="shrine" title="crimson shrine: red moon over dark water">Shrine</button>
+      </div>
+    </div>
+  </header>
+  <div id="offline-banner" hidden><span class="dot off"></span>Offline: showing the last known state</div>
+
+  <section id="kpis">
+    <div class="kpi"><span class="ico ico-gem"></span><div><b id="kpi-gems">-</b><span>gems in the tray</span></div></div>
+    <div class="kpi"><span class="ico ico-value"></span><div><b id="kpi-value">-</b><span>stock value (THB)</span></div></div>
+    <div class="kpi"><span class="ico ico-step"></span><div><b id="kpi-step">-</b><span>order progress</span></div></div>
+    <div class="kpi"><span class="ico ico-speed"></span><div><b id="kpi-speed">-</b><span>TCP speed (mm/s)</span></div></div>
+  </section>
+
+  <aside class="col" id="col-left">
+    <section class="card" id="order-card">
+      <div class="card-head"><h2>Current order</h2><span class="pill" id="run-mode">-</span></div>
+      <div class="order-id" id="order">-</div>
+      <div class="step-line"><b id="step">-</b><span class="muted" id="step-count"></span></div>
+      <div class="bar"><div id="step-bar"></div></div>
+      <div class="muted step-label" id="step-label"></div>
+      <div class="kv"><span>Queue</span><b id="queue">-</b><span>Bow</span><b id="bow-step">-</b></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Robot</h2><div id="flags"></div></div>
+      <div class="kv"><span>Mode</span><b id="robot-mode">-</b><span>Alarm</span><b id="alarm">-</b></div>
+      <div class="io">
+        <div class="io-item"><span class="led" id="led-conveyor"></span><span>Conveyor DO2</span><b id="do-conveyor">-</b></div>
+        <div class="io-item"><span class="led" id="led-valve"></span><span>Suction valve</span><b id="do-valve">-</b></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Motion</h2><span class="muted small">TCP speed, last 10 s</span></div>
+      <canvas id="spark" height="70"></canvas>
+      <table id="jt"><tr><th>J1</th><th>J2</th><th>J3</th><th>J4</th></tr><tr id="joints"><td>-</td><td>-</td><td>-</td><td>-</td></tr>
+      <tr><th>x</th><th>y</th><th>z</th><th>r</th></tr><tr id="tcp"><td>-</td><td>-</td><td>-</td><td>-</td></tr></table>
+      <div class="muted small" id="joint-src"></div>
+    </section>
+  </aside>
+
+  <aside class="col" id="col-right">
+    <section class="card">
+      <div class="card-head"><h2>Gem tray</h2><span class="pill" id="gems-left">-</span></div>
+      <div id="tray-grid"></div>
+      <div class="kv"><span>Bow supply</span><b id="bow">-</b></div>
+    </section>
+    <section class="card grow">
+      <div class="card-head"><h2>Events</h2></div>
+      <ul id="log"></ul>
+    </section>
+  </aside>
+
+  <div id="bottombar">
+    <div class="group" id="view-tools" role="toolbar" aria-label="Camera">
+      <span class="group-title">View</span>
+      <button data-view="station" title="same camera angle as Station.png">Station</button>
+      <button data-view="iso">Iso</button><button data-view="top">Top</button><button data-view="side">Side</button>
+      <button id="reset-view" title="back to the default camera">Reset</button>
+      <button id="trail-toggle" class="toggle" title="show / hide the TCP trail">Trail: on</button>
+    </div>
+    <div class="group" id="toggles" aria-label="Show">
+      <span class="group-title">Show</span>
+      <label class="chip"><input type="checkbox" id="show-station" checked><span>Station</span></label>
+      <label class="chip"><input type="checkbox" id="show-markers" checked><span>Taught points</span></label>
+      <label class="chip"><input type="checkbox" id="show-labels" checked><span>Labels</span></label>
+      <label class="chip"><input type="checkbox" id="show-edges"><span>CAD edges</span></label>
+    </div>
+    <div id="legend"></div>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

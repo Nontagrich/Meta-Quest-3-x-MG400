@@ -23,6 +23,11 @@ class FakeController:
         self.ignore_moves = False        # motion is accepted (reply 0) but the arm never starts moving
         self.partial = False             # the arm moves half way and stops
         self.start_mode = 5
+        try:                             # {joints: pose} of the taught flow points, for JointMovJ
+            import gem_picker
+            self.joint_map = gem_picker.joint_map(gem_picker.load_config())
+        except Exception:                # noqa: BLE001
+            self.joint_map = {}
         self.hook = None                 # called with every command before it is handled (tests: trigger an E-STOP)
         self.interrupt_on = None         # command name that raises KeyboardInterrupt (simulated Ctrl+C)
         self.zero_pose = False
@@ -86,6 +91,14 @@ class FakeController:
             self.estopped = True
             self.mode = 9
             self.pending = None
+            return f"0,{{}},{command};"
+        if name == "JointMovJ":
+            joints = tuple(round(float(v), 2) for v in re.findall(r"-?\d+\.?\d*", args)[:4])
+            pose = self.joint_map.get(joints)
+            if pose is None:
+                return f"17,{{}},{command};"
+            if not self.ignore_moves:
+                self.pose = [(a + b) / 2 for a, b in zip(self.pose, pose)] if self.partial else list(pose)
             return f"0,{{}},{command};"
         if name in ("MovJ", "MovL"):
             vals = [float(v) for v in re.findall(r"-?\d+\.?\d*", args.split(",User")[0])[:4]]

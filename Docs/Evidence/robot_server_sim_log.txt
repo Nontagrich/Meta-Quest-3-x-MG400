@@ -1,0 +1,234 @@
+22:10:20.442 robot_server.py version 3.0 (single robot worker + feedback poller, queued-segment teleop, --sim)
+22:10:20.442 message types handled: ping, pong, order, estop, estop_reset, teleop, grip, move_to_start, get_config, get_pose
+22:10:20.442 log file: C:\Users\xskyn\AppData\Local\Temp/simlog\server_20261203_221020.log
+22:10:20.442 SIM: simulated MG400 (no robot contact). Start pose (-135.5, 333.3, 100.0, -6.0), latency 20,80 ms (queries 3,10 ms), full speed 600 mm/s at 100 %, fault not-started x0
+22:10:20.443 maintenance boundary RAW (7 points, clockwise, simple=True, convex=True): (-468.9, 413.1), (-117.5, 372.6), (25.9, 230.6), (47.8, 41.2), (-5.1, -272.0), (-197.3, -350.5), (-435.8, -347.1)
+22:10:20.443 maintenance boundary INSET by 15 mm (clockwise, simple=True): (-453.1, 396.2), (-124.4, 358.2), (11.6, 223.7), (32.6, 41.6), (-18.5, -261.3), (-200.1, -335.5), (-421.4, -332.3)
+22:10:20.443 teleop z limits [-17.6 .. 160.0] (table_z -19.6 + 2, safe_z), inclusive; arm start tolerance 1 mm z / 1 mm xy
+22:10:20.443 teleop: live speed 40 % (cap 50 %), setup speed 10 % (cap 20 %), orders 30 % (cap 30 %), segment <= 20 mm, min move 2 mm, watchdog 0.5 s, grip cooldown 2 s
+22:10:20.443 frames: User 1 / Tool 1 (teleop keeps the arm's r at the moment the button is pressed)
+22:10:20.443 feedback poller target 25 Hz, robot_pose stream 10 Hz, teleop segments <= 10 Hz
+22:10:20.545 listening on 127.0.0.1:15055
+22:10:22.438 Unity connected from 127.0.0.1:65295
+22:10:22.449 <- get_config -> config sent
+22:10:22.449 <- get_pose -> x=-135.5 y=333.3 z=100.0 mode=4 age=31 ms
+22:10:22.955 <- grip on=true
+22:10:22.981 grip on: pulse started
+22:10:23.545 -> grip_state on=true
+22:10:23.545 <- grip on=false
+22:10:23.545 !! grip rejected: Wait 1.4 s: at least 2 s between suction toggles (the valve heats up)
+22:10:25.746 <- grip on=false
+22:10:25.760 grip off: pulse started
+22:10:26.296 -> grip_state on=false
+22:10:26.296 <- get_pose -> x=-135.5 y=333.3 z=100.0 mode=4 age=46 ms
+22:10:26.296 <- move_to_start start12
+22:10:26.524 move_to_start: MovL straight to safe z 160.0 at the current xy -> (-135.50, 333.30, 160.00, -5.97)
+22:10:27.402 [start12] [1/2] enable, User 1 / Tool 1, speed 10 %, acc 10 % ... OK
+22:10:28.566 [start12] [2/2] MovL straight to safe z 160.0 at the current xy ... OK
+22:10:28.582 -> move_to_start_done (-135.5, 333.3, 160.0)
+22:10:28.582 <- get_pose -> x=-135.5 y=333.3 z=160.0 mode=5 age=0 ms
+22:10:28.582 <- teleop seq=14: follow started (target -135.5, 333.3, 160.0)
+22:10:28.680 teleop rx 1 msg/s, last seq 14, feedback 22.2 Hz
+22:10:29.091 robot set up: enabled, User 1 / Tool 1, speed 40 %, CP 50
+22:10:29.096 teleop: following at 40 % from (-135.5, 333.3, 160.0), segments <= 20 mm, <= 10 Hz
+22:10:29.155 teleop seg seq=22 -> MovL(-135.5, 333.3, 151.7) reply=''; actual (-135.5, 333.3, 160.0) target (-135.5, 333.3, 151.7); last receipt -> sent 76 ms; pose age 0 ms
+22:10:29.207 teleop: motion started 47 ms after the segment was sent
+22:10:29.578 <- get_pose -> x=-135.5 y=333.3 z=148.3 mode=5 age=46 ms
+22:10:29.687 teleop rx 11 msg/s, last seq 31, feedback 21.0 Hz
+22:10:30.338 teleop seg seq=40 -> MovL(-135.5, 333.3, 131.6) reply=''; actual (-135.5, 333.3, 134.7) target (-135.5, 333.3, 131.6); last receipt -> sent 55 ms; pose age 16 ms
+22:10:30.389 teleop: motion started 47 ms after the segment was sent
+22:10:30.573 <- get_pose -> x=-135.5 y=333.3 z=131.6 mode=5 age=46 ms
+22:10:30.693 teleop rx 11 msg/s, last seq 46, feedback 21.3 Hz
+22:10:31.543 teleop seg seq=58 -> MovL(-135.5, 333.3, 111.5) reply=''; actual (-135.5, 333.3, 115.0) target (-135.5, 333.3, 111.5); last receipt -> sent 58 ms; pose age 47 ms
+22:10:31.554 teleop: motion started 0 ms after the segment was sent
+22:10:31.588 <- get_pose -> x=-135.5 y=333.3 z=115.0 mode=7 age=46 ms
+22:10:31.698 teleop rx 10 msg/s, last seq 61, feedback 22.8 Hz
+22:10:32.661 teleop seg seq=76 -> MovL(-135.5, 333.3, 118.3) reply=''; actual (-135.5, 333.3, 115.2) target (-135.5, 333.3, 118.3); last receipt -> sent 81 ms; pose age 16 ms
+22:10:32.672 teleop: motion started 16 ms after the segment was sent
+22:10:32.683 <- get_pose -> x=-135.5 y=333.3 z=115.2 mode=7 age=31 ms
+22:10:32.703 teleop rx 10 msg/s, last seq 77, feedback 23.0 Hz
+22:10:33.670 teleop: motion started 31 ms after the segment was sent
+22:10:33.685 <- get_pose -> x=-135.5 y=333.3 z=135.3 mode=5 age=31 ms
+22:10:33.709 teleop rx 10 msg/s, last seq 92, feedback 24.6 Hz
+22:10:33.814 teleop seg seq=94 -> MovL(-135.5, 333.3, 138.4) reply=''; actual (-135.5, 333.3, 135.3) target (-135.5, 333.3, 138.4); last receipt -> sent 36 ms; pose age 31 ms
+22:10:34.678 teleop: motion started 16 ms after the segment was sent
+22:10:34.685 <- get_pose -> x=-135.5 y=333.3 z=151.9 mode=5 age=16 ms
+22:10:34.713 teleop rx 10 msg/s, last seq 107, feedback 24.9 Hz
+22:10:34.856 teleop seg seq=109 -> MovL(-135.5, 333.3, 155.1) reply=''; actual (-135.5, 333.3, 151.9) target (-135.5, 333.3, 155.1); last receipt -> sent 77 ms; pose age 15 ms
+22:10:35.573 <- teleop enable=false
+22:10:35.573 teleop: stop (enable=false (button released))
+22:10:35.574 <- teleop seq=124: follow started (target -135.5, 333.3, 158.4)
+22:10:35.687 <- get_pose -> x=-135.5 y=333.3 z=158.4 mode=5 age=31 ms
+22:10:35.719 teleop rx 11 msg/s, last seq 126, feedback 24.8 Hz
+22:10:35.980 teleop stop: stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:10:36.002 teleop: following at 40 % from (-135.5, 333.3, 158.4), segments <= 20 mm, <= 10 Hz
+22:10:36.054 teleop seg seq=132 -> MovL(-155.5, 333.3, 158.4) reply=''; actual (-135.5, 333.3, 158.4) target (-155.8, 333.3, 158.4); last receipt -> sent 68 ms; pose age 0 ms
+22:10:36.106 teleop: motion started 63 ms after the segment was sent
+22:10:36.681 <- get_pose -> x=-176.2 y=333.3 z=158.4 mode=7 age=31 ms
+22:10:36.724 teleop rx 10 msg/s, last seq 146, feedback 24.8 Hz
+22:10:37.112 teleop seg seq=154 -> MovL(-205.8, 333.3, 158.4) reply=''; actual (-201.2, 333.3, 158.4) target (-205.8, 333.3, 158.4); last receipt -> sent 18 ms; pose age 0 ms
+22:10:37.154 teleop: motion started 46 ms after the segment was sent
+22:10:37.683 <- get_pose -> x=-226.2 y=333.3 z=158.4 mode=5 age=31 ms
+22:10:37.730 teleop rx 10 msg/s, last seq 166, feedback 24.8 Hz
+22:10:38.573 <- teleop enable=false
+22:10:38.573 teleop: stop (enable=false (button released))
+22:10:38.574 <- teleop seq=187: follow started (target -650.1, 2289.8, 158.4)
+22:10:38.681 <- get_pose -> x=-235.5 y=333.3 z=158.4 mode=5 age=16 ms
+22:10:38.735 teleop rx 11 msg/s, last seq 189, feedback 24.7 Hz
+22:10:38.999 teleop stop: stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:10:39.009 teleop: following at 40 % from (-235.5, 333.3, 158.4), segments <= 20 mm, <= 10 Hz
+22:10:39.009 teleop: target clamped (xy) to (-453.1, 396.2, 158.4)
+22:10:39.062 teleop seg seq=195 -> MovL(-254.7, 338.9, 158.4) reply=''; actual (-235.5, 333.3, 158.4) target (-453.1, 396.2, 158.4); last receipt -> sent 79 ms; pose age 16 ms
+22:10:39.073 teleop: motion started 15 ms after the segment was sent
+22:10:39.683 <- get_pose -> x=-312.4 y=355.5 z=158.4 mode=5 age=31 ms
+22:10:39.740 teleop rx 10 msg/s, last seq 209, feedback 24.8 Hz
+22:10:40.144 teleop seg seq=217 -> MovL(-389.2, 377.7, 158.4) reply=''; actual (-368.8, 371.8, 158.4) target (-453.1, 396.2, 158.4); last receipt -> sent 57 ms; pose age 15 ms
+22:10:40.674 teleop: motion started 31 ms after the segment was sent
+22:10:40.683 <- get_pose -> x=-431.1 y=389.8 z=158.4 mode=7 age=16 ms
+22:10:40.746 teleop rx 10 msg/s, last seq 229, feedback 24.9 Hz
+22:10:41.690 <- get_pose -> x=-453.1 y=396.2 z=158.4 mode=5 age=16 ms
+22:10:41.753 teleop rx 10 msg/s, last seq 249, feedback 24.5 Hz
+22:10:42.580 <- teleop enable=false
+22:10:42.581 teleop: stop (enable=false (button released))
+22:10:42.581 <- teleop seq=270: follow started (target -405.4, 332.1, 158.4)
+22:10:42.759 teleop rx 11 msg/s, last seq 272, feedback 24.4 Hz
+22:10:42.778 <- get_pose -> x=-453.1 y=396.2 z=158.4 mode=5 age=14 ms
+22:10:42.984 !! E-STOP (Unity): stopping
+22:10:42.994 teleop stop: stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:10:43.425 !! stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:10:43.522 !! DO9 and DO10 are OFF
+22:10:44.085 <- get_pose -> x=-453.1 y=396.2 z=158.4 mode=5 age=0 ms
+22:10:44.085 !! teleop rejected: E-STOP active (latched): send estop_reset first
+22:10:44.085 <- grip on=true
+22:10:44.085 !! grip rejected: E-STOP active (latched): send estop_reset first
+22:10:44.387 E-STOP reset (Unity): accepted again; the next teleop press re-enables the arm
+22:10:44.422 ClearError() sent
+22:10:45.387 <- get_pose -> x=-453.1 y=396.2 z=158.4 mode=5 age=16 ms
+22:10:45.388 <- teleop seq=280: follow started (target -441.2, 380.2, 158.4)
+22:10:45.472 teleop rx 1 msg/s, last seq 280, feedback 24.3 Hz
+22:10:45.912 robot set up: enabled, User 1 / Tool 1, speed 40 %, CP 50
+22:10:45.929 teleop: following at 40 % from (-453.1, 396.2, 158.4), segments <= 20 mm, <= 10 Hz
+22:10:45.966 teleop seg seq=288 -> MovL(-441.2, 380.2, 158.4) reply=''; actual (-453.1, 396.2, 158.4) target (-441.2, 380.2, 158.4); last receipt -> sent 74 ms; pose age 0 ms
+22:10:45.976 teleop: motion started 0 ms after the segment was sent
+22:10:46.388 <- get_pose -> x=-441.2 y=380.2 z=158.4 mode=5 age=16 ms
+22:10:46.478 teleop rx 10 msg/s, last seq 295, feedback 23.1 Hz
+22:10:47.392 <- teleop enable=false
+22:10:47.392 teleop: stop (enable=false (button released))
+22:10:47.392 <- get_pose -> x=-441.2 y=380.2 z=158.4 mode=5 age=0 ms
+22:10:47.393 <- move_to_start start312
+22:10:47.806 teleop stop: stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:10:47.953 move_to_start: MovL straight to safe z 160.0 at the current xy -> (-441.20, 380.17, 160.00, -5.97)
+22:10:48.323 [start312] [1/2] enable, User 1 / Tool 1, speed 10 %, acc 10 % ... OK
+22:10:48.559 [start312] [2/2] MovL straight to safe z 160.0 at the current xy ... OK
+22:10:48.586 -> move_to_start_done (-441.2, 380.2, 160.0)
+22:10:48.586 Unity disconnected (127.0.0.1:65295)
+22:10:53.873 Unity connected from 127.0.0.1:65316
+22:10:53.889 <- get_config -> config sent
+22:10:53.890 <- get_pose -> x=-441.2 y=380.2 z=160.0 mode=5 age=16 ms
+22:10:54.396 <- grip on=true
+22:10:54.402 grip on: pulse started
+22:10:54.950 -> grip_state on=true
+22:10:54.950 <- grip on=false
+22:10:54.950 !! grip rejected: Wait 1.4 s: at least 2 s between suction toggles (the valve heats up)
+22:10:57.151 <- grip on=false
+22:10:57.174 grip off: pulse started
+22:10:57.736 -> grip_state on=false
+22:10:57.736 <- get_pose -> x=-441.2 y=380.2 z=160.0 mode=5 age=93 ms
+22:10:57.736 <- move_to_start start12
+22:10:58.317 [start12] [1/1] enable, User 1 / Tool 1, speed 10 %, acc 10 % ... OK
+22:10:58.338 -> move_to_start_done (-441.2, 380.2, 160.0)
+22:10:58.338 <- teleop seq=14: follow started (target -441.2, 380.2, 160.0)
+22:10:58.429 teleop rx 1 msg/s, last seq 14, feedback 22.5 Hz
+22:10:58.752 <- get_pose -> x=-441.2 y=380.2 z=160.0 mode=5 age=108 ms
+22:10:58.875 robot set up: enabled, User 1 / Tool 1, speed 40 %, CP 50
+22:10:58.891 teleop: following at 40 % from (-441.2, 380.2, 160.0), segments <= 20 mm, <= 10 Hz
+22:10:58.935 teleop seg seq=22 -> MovL(-441.2, 380.2, 151.7) reply=''; actual (-441.2, 380.2, 160.0) target (-441.2, 380.2, 151.7); last receipt -> sent 89 ms; pose age 0 ms
+22:10:58.955 teleop: motion started 15 ms after the segment was sent
+22:10:59.435 teleop rx 10 msg/s, last seq 29, feedback 21.3 Hz
+22:10:59.745 <- get_pose -> x=-441.2 y=380.2 z=141.5 mode=5 age=31 ms
+22:10:59.960 teleop: motion started 31 ms after the segment was sent
+22:11:00.082 teleop seg seq=40 -> MovL(-441.2, 380.2, 131.6) reply=''; actual (-441.2, 380.2, 134.7) target (-441.2, 380.2, 131.6); last receipt -> sent 37 ms; pose age 16 ms
+22:11:00.440 teleop rx 10 msg/s, last seq 45, feedback 21.4 Hz
+22:11:00.747 <- get_pose -> x=-441.2 y=380.2 z=121.5 mode=5 age=0 ms
+22:11:00.953 teleop: motion started 47 ms after the segment was sent
+22:11:01.103 teleop seg seq=55 -> MovL(-441.2, 380.2, 115.0) reply=''; actual (-441.2, 380.2, 118.1) target (-441.2, 380.2, 115.0); last receipt -> sent 56 ms; pose age 47 ms
+22:11:01.445 teleop rx 10 msg/s, last seq 59, feedback 21.6 Hz
+22:11:01.751 <- get_pose -> x=-441.2 y=380.2 z=111.6 mode=5 age=14 ms
+22:11:02.177 teleop seg seq=73 -> MovL(-441.2, 380.2, 115.2) reply=''; actual (-441.2, 380.2, 111.6) target (-441.2, 380.2, 115.2); last receipt -> sent 23 ms; pose age 15 ms
+22:11:02.208 teleop: motion started 31 ms after the segment was sent
+22:11:02.451 teleop rx 10 msg/s, last seq 76, feedback 22.5 Hz
+22:11:02.845 <- get_pose -> x=-441.2 y=380.2 z=121.7 mode=5 age=15 ms
+22:11:03.184 teleop seg seq=88 -> MovL(-441.2, 380.2, 131.9) reply=''; actual (-441.2, 380.2, 128.5) target (-441.2, 380.2, 131.9); last receipt -> sent 28 ms; pose age 46 ms
+22:11:03.215 teleop: motion started 31 ms after the segment was sent
+22:11:03.456 teleop rx 11 msg/s, last seq 92, feedback 24.6 Hz
+22:11:03.846 <- get_pose -> x=-441.2 y=380.2 z=138.4 mode=5 age=0 ms
+22:11:04.219 teleop seg seq=103 -> MovL(-441.2, 380.2, 148.5) reply=''; actual (-441.2, 380.2, 145.2) target (-441.2, 380.2, 148.5); last receipt -> sent 62 ms; pose age 31 ms
+22:11:04.270 teleop: motion started 47 ms after the segment was sent
+22:11:04.460 teleop rx 11 msg/s, last seq 107, feedback 24.7 Hz
+22:11:04.861 <- get_pose -> x=-441.2 y=380.2 z=155.1 mode=5 age=16 ms
+22:11:05.347 <- teleop enable=false
+22:11:05.347 teleop: stop (enable=false (button released))
+22:11:05.347 <- teleop seq=124: follow started (target -441.2, 380.2, 158.4)
+22:11:05.466 teleop rx 11 msg/s, last seq 126, feedback 24.4 Hz
+22:11:05.744 teleop stop: stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:11:05.760 teleop: following at 40 % from (-441.2, 380.2, 158.4), segments <= 20 mm, <= 10 Hz
+22:11:05.825 teleop seg seq=132 -> MovL(-421.2, 380.2, 158.4) reply=''; actual (-441.2, 380.2, 158.4) target (-420.9, 380.2, 158.4); last receipt -> sent 82 ms; pose age 16 ms
+22:11:05.836 teleop: motion started 0 ms after the segment was sent
+22:11:05.951 <- get_pose -> x=-422.5 y=380.2 z=158.4 mode=5 age=31 ms
+22:11:06.471 teleop rx 10 msg/s, last seq 146, feedback 24.5 Hz
+22:11:06.951 teleop seg seq=154 -> MovL(-365.4, 380.2, 158.4) reply=''; actual (-375.6, 380.2, 158.4) target (-365.4, 380.2, 158.4); last receipt -> sent 90 ms; pose age 31 ms
+22:11:06.955 <- get_pose -> x=-375.6 y=380.2 z=158.4 mode=5 age=31 ms
+22:11:06.972 teleop: motion started 16 ms after the segment was sent
+22:11:07.475 teleop rx 10 msg/s, last seq 166, feedback 24.7 Hz
+22:11:07.949 <- get_pose -> x=-341.2 y=380.2 z=158.4 mode=5 age=46 ms
+22:11:08.344 <- teleop enable=false
+22:11:08.344 teleop: stop (enable=false (button released))
+22:11:08.345 <- teleop seq=187: follow started (target -1195.9, 2188.3, 158.4)
+22:11:08.480 teleop rx 11 msg/s, last seq 189, feedback 24.4 Hz
+22:11:08.742 teleop stop: stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:11:08.752 teleop: following at 40 % from (-341.2, 380.2, 158.4), segments <= 20 mm, <= 10 Hz
+22:11:08.752 teleop: target clamped (xy) to (-453.1, 396.2, 158.4)
+22:11:08.777 teleop seg seq=195 -> MovL(-361.0, 383.0, 158.4) reply=''; actual (-341.2, 380.2, 158.4) target (-453.1, 396.2, 158.4); last receipt -> sent 28 ms; pose age 0 ms
+22:11:08.839 teleop: motion started 63 ms after the segment was sent
+22:11:08.954 <- get_pose -> x=-361.0 y=383.0 z=158.4 mode=5 age=0 ms
+22:11:09.485 teleop rx 10 msg/s, last seq 209, feedback 24.6 Hz
+22:11:09.948 <- get_pose -> x=-453.1 y=396.2 z=158.4 mode=5 age=14 ms
+22:11:10.491 teleop rx 10 msg/s, last seq 229, feedback 24.6 Hz
+22:11:10.950 <- get_pose -> x=-453.1 y=396.2 z=158.4 mode=5 age=14 ms
+22:11:11.498 teleop rx 10 msg/s, last seq 249, feedback 24.4 Hz
+22:11:11.953 <- get_pose -> x=-453.1 y=396.2 z=158.4 mode=5 age=31 ms
+22:11:12.345 <- teleop enable=false
+22:11:12.345 teleop: stop (enable=false (button released))
+22:11:12.345 <- teleop seq=270: follow started (target -405.4, 332.1, 158.4)
+22:11:12.503 teleop rx 11 msg/s, last seq 272, feedback 24.8 Hz
+22:11:12.731 teleop stop: stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:11:12.747 teleop: following at 40 % from (-453.1, 396.2, 158.4), segments <= 20 mm, <= 10 Hz
+22:11:12.749 !! E-STOP (Unity): stopping
+22:11:12.782 teleop seg seq=275 -> MovL(-441.2, 380.2, 158.4) reply=''; actual (-453.1, 396.2, 158.4) target (-405.4, 332.1, 158.4); last receipt -> sent 126 ms; pose age 0 ms
+22:11:13.157 !! stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:11:13.278 !! DO9 and DO10 are OFF
+22:11:13.349 <- get_pose -> x=-450.9 y=393.1 z=158.4 mode=5 age=15 ms
+22:11:13.850 !! teleop rejected: E-STOP active (latched): send estop_reset first
+22:11:13.850 <- grip on=true
+22:11:13.850 !! grip rejected: E-STOP active (latched): send estop_reset first
+22:11:14.151 E-STOP reset (Unity): accepted again; the next teleop press re-enables the arm
+22:11:14.218 ClearError() sent
+22:11:15.151 <- get_pose -> x=-450.9 y=393.1 z=158.4 mode=5 age=14 ms
+22:11:15.151 <- teleop seq=280: follow started (target -439.0, 377.2, 158.4)
+22:11:15.219 teleop rx 1 msg/s, last seq 280, feedback 24.1 Hz
+22:11:15.706 robot set up: enabled, User 1 / Tool 1, speed 40 %, CP 50
+22:11:15.717 teleop: following at 40 % from (-450.9, 393.1, 158.4), segments <= 20 mm, <= 10 Hz
+22:11:15.759 teleop seg seq=288 -> MovL(-439.0, 377.2, 158.4) reply=''; actual (-450.9, 393.1, 158.4) target (-439.0, 377.2, 158.4); last receipt -> sent 105 ms; pose age 0 ms
+22:11:15.779 teleop: motion started 15 ms after the segment was sent
+22:11:16.160 <- get_pose -> x=-439.0 y=377.2 z=158.4 mode=5 age=0 ms
+22:11:16.225 teleop rx 10 msg/s, last seq 295, feedback 22.5 Hz
+22:11:17.152 <- teleop enable=false
+22:11:17.152 teleop: stop (enable=false (button released))
+22:11:17.152 <- get_pose -> x=-439.0 y=377.2 z=158.4 mode=5 age=31 ms
+22:11:17.153 <- move_to_start start312
+22:11:17.559 teleop stop: stopped with ResetRobot() (normal stop, no E-STOP alarm)
+22:11:17.671 move_to_start: MovL straight to safe z 160.0 at the current xy -> (-439.01, 377.22, 160.00, -5.97)
+22:11:18.023 [start312] [1/2] enable, User 1 / Tool 1, speed 10 %, acc 10 % ... OK
+22:11:18.206 [start312] [2/2] MovL straight to safe z 160.0 at the current xy ... OK
+22:11:18.239 -> move_to_start_done (-439.0, 377.2, 160.0)
+22:11:18.239 Unity disconnected (127.0.0.1:65316)

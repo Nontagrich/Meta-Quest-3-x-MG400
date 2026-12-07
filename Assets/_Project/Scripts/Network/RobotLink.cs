@@ -49,7 +49,16 @@ namespace GemStore.Network
 
         public int Port { get; private set; }
 
-        /// <summary>Saves a new address (PlayerPrefs) and reconnects at once. Any teleop is stopped by the connection drop.</summary>
+        /// <summary>The last connection error (empty while connected or before the first attempt). Written by the worker thread.</summary>
+        public string LastError => lastError;
+
+        /// <summary>How many connection attempts the current address has had.</summary>
+        public int Attempts => attempts;
+
+        private volatile string lastError = string.Empty;
+        private volatile int attempts;
+
+        /// <summary>Saves a new address (PlayerPrefs on a device, this Editor session in the Editor) and reconnects at once. Any teleop is stopped by the connection drop.</summary>
         public void SetAddress(string host, int port)
         {
             RobotAddress.Save(host, port);
@@ -58,8 +67,102 @@ namespace GemStore.Network
                 return;
             }
 
+#if UNITY_EDITOR
+            if (fake != null)
+            {
+                SetFakeRobot(false);
+                return; // switching the fake off starts the real link with the new address
+            }
+#endif
             StopWorker();
             StartWorker();
+        }
+
+#if UNITY_EDITOR
+        // ---- Editor-only fake robot (a local simulated robot, see FakeRobot). Never compiled into a device build. ----
+        private FakeRobot fake;
+        public const string FakeKey = "GemStore.FakeRobot";
+
+        /// <summary>True while the simulated robot answers instead of a TCP connection.</summary>
+        public bool IsFake => fake != null;
+
+        /// <summary>Switches between the fake robot and the real TCP link (remembered for this Editor session).</summary>
+        public void SetFakeRobot(bool on)
+        {
+            UnityEditor.SessionState.SetBool(FakeKey, on);
+            if (on == (fake != null)) return;
+            StopWorker();
+            if (on)
+            {
+                // the stopped worker may have queued a "disconnected" (or stale lines) for the next Update: drop them,
+                // they belong to the real link we just switched off and would mark the fake robot as offline
+                while (mainThreadQueue.TryDequeue(out Action _)) { }
+                fake = new FakeRobot(InjectLine);
+                Host = "FAKE";
+                Port = 0;
+                connected = true;
+                Debug.Log("[Robot] FAKE ROBOT on: nothing is sent to a real robot.");
+                OnConnectionChanged?.Invoke(true);
+            }
+            else
+            {
+                fake = null;
+                if (connected)
+                {
+                    connected = false;
+                    OnConnectionChanged?.Invoke(false);
+                }
+
+                StartWorker();
+            }
+        }
+
+        private void InjectLine(string line) => Dispatch(line);
+#endif
+
+        // ---- message log (Editor debug panel, "nothing happens" diagnosis) ------------------------------------
+        /// <summary>One logged line: realtime seconds, "->" sent / "<-" received, the JSON.</summary>
+        public struct LoggedMessage
+        {
+            public float Time;
+            public string Direction;
+            public string Json;
+        }
+
+        public const int LogSize = 10;
+        private readonly LoggedMessage[] messageLog = new LoggedMessage[LogSize];
+        private int messageLogNext, messageLogCount;
+        private readonly object logLock = new object();
+        private volatile int sentTeleop, receivedPoses;
+        private float logClock;   // main-thread copy of Time.realtimeSinceStartup (the log may be written from the worker)
+
+        /// <summary>The last <see cref="LogSize"/> messages sent and received, oldest first. robot_pose (10 Hz) and
+        /// ping/pong are left out so the log stays readable; they are counted in <see cref="ReceivedPoses"/>.</summary>
+        public LoggedMessage[] RecentMessages()
+        {
+            lock (logLock)
+            {
+                var copy = new LoggedMessage[messageLogCount];
+                for (int i = 0; i < messageLogCount; i++) copy[i] = messageLog[(messageLogNext - messageLogCount + i + LogSize) % LogSize];
+                return copy;
+            }
+        }
+
+        public int SentTeleop => sentTeleop;
+
+        public int ReceivedPoses => receivedPoses;
+
+        private void LogMessage(string direction, string json)
+        {
+            if (json.Contains("\"type\":\"robot_pose\"")) { receivedPoses++; return; }
+            if (json == PingJson || json == PongJson) return;
+            if (json.Contains("\"type\":\"teleop\"")) sentTeleop++;
+            lock (logLock)
+            {
+                messageLog[messageLogNext] = new LoggedMessage { Time = logClock, Direction = direction, Json = json };
+                messageLogNext = (messageLogNext + 1) % LogSize;
+                if (messageLogCount < LogSize) messageLogCount++;
+            }
         }
 
         /// <summary>Raised on the main thread when the link comes up (true) or goes down (false).</summary>
@@ -78,6 +181,11 @@ namespace GemStore.Network
         {
             if (Instance != null && Instance != this)
             {
+                // A link from an earlier scene (for example Maintenance) is already alive and persists. This scene's
+                // copy is dropped, but the order handling it carries (OrderSender, RobotOrderBridge) must not be
+                // dropped with it: the persistent link takes those roles over, so paid orders still reach the robot.
+                Instance.AdoptOrderHandling(this);
+                gameObject.SetActive(false); // nothing on this copy may subscribe or send before it is destroyed
                 Destroy(gameObject);
                 return;
             }
@@ -86,10 +194,32 @@ namespace GemStore.Network
             DontDestroyOnLoad(gameObject);
         }
 
+        /// <summary>Adds the order components of a scene's duplicate link to this persistent one (once each).</summary>
+        private void AdoptOrderHandling(RobotLink duplicate)
+        {
+            if (duplicate.GetComponent<OrderSender>() != null && GetComponent<OrderSender>() == null)
+            {
+                gameObject.AddComponent<OrderSender>();
+                Debug.Log("[Robot] OrderSender moved to the persistent RobotLink (scene copy dropped).");
+            }
+
+            if (duplicate.GetComponent<RobotOrderBridge>() != null && GetComponent<RobotOrderBridge>() == null)
+            {
+                gameObject.AddComponent<RobotOrderBridge>();
+            }
+        }
+
         private void OnEnable()
         {
             if (Instance == this)
             {
+#if UNITY_EDITOR
+                if (UnityEditor.SessionState.GetBool(FakeKey, false))
+                {
+                    SetFakeRobot(true);
+                    return;
+                }
+#endif
                 StartWorker();
             }
         }
@@ -115,10 +245,15 @@ namespace GemStore.Network
 
         private void Update()
         {
+            logClock = Time.realtimeSinceStartup;
             while (mainThreadQueue.TryDequeue(out Action action))
             {
                 action();
             }
+
+#if UNITY_EDITOR
+            fake?.Tick(Time.unscaledDeltaTime);
+#endif
         }
 
         /// <summary>Sends a message (serialized with JsonUtility) as one line. Thread-safe. Returns false if the link is down.</summary>
@@ -142,6 +277,14 @@ namespace GemStore.Network
             }
 
             // The protocol is line based: a newline inside the message would split it.
+#if UNITY_EDITOR
+            if (fake != null)
+            {
+                LogMessage("->", json);
+                fake.Handle(json);
+                return true;
+            }
+#endif
             string line = json.Replace("\r", string.Empty).Replace("\n", string.Empty) + "\n";
             byte[] bytes = Encoding.UTF8.GetBytes(line);
             lock (writeLock)
@@ -154,6 +297,7 @@ namespace GemStore.Network
                 try
                 {
                     activeStream.Write(bytes, 0, bytes.Length);
+                    LogMessage("->", json);
                     return true;
                 }
                 catch (Exception)
@@ -184,11 +328,18 @@ namespace GemStore.Network
             // copy the values: ScriptableObjects must not be touched from another thread
             string host = settings.host;
             int port = settings.port;
+#if UNITY_EDITOR
+            host = RobotAddress.EditorDefaultHost; // Editor default; ignores the asset and any device (PlayerPrefs) address
+            port = RobotAddress.EditorDefaultPort;
+#endif
             if (RobotAddress.HasSaved)
             {
-                host = RobotAddress.SavedHost; // edited in the headset: overrides the asset
+                host = RobotAddress.SavedHost; // edited in the headset (or in this Editor session): overrides the asset
                 port = RobotAddress.SavedPort;
             }
+
+            lastError = string.Empty;
+            attempts = 0;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (host.StartsWith("127.") || host == "localhost")
@@ -247,6 +398,12 @@ namespace GemStore.Network
         {
             mainThreadQueue.Enqueue(() =>
             {
+#if UNITY_EDITOR
+                if (fake != null)
+                {
+                    return; // the fake robot owns the connection state while it is on
+                }
+#endif
                 if (connected == up)
                 {
                     return;
@@ -279,6 +436,7 @@ namespace GemStore.Network
                     return;
                 }
 
+                LogMessage("<-", line);
                 if (type == "pong")
                 {
                     return; // only proves the link is alive (the worker already noted the traffic)
@@ -304,6 +462,7 @@ namespace GemStore.Network
                 TcpClient client = null;
                 try
                 {
+                    attempts++;
                     client = new TcpClient { NoDelay = true };
                     lock (writeLock)
                     {
@@ -329,12 +488,15 @@ namespace GemStore.Network
                     }
 
                     wasConnected = true;
+                    lastError = string.Empty;
                     RaiseConnection(true);
                     ReadLoop(client, stream, heartbeatSeconds, timeoutSeconds);
                 }
-                catch (Exception)
+                catch (Exception exception)
                 {
-                    // refused / unreachable / timed out / reset: fall through to the reconnect wait
+                    // refused / unreachable / timed out / reset: remember why (shown on the Maintenance panel), then the reconnect wait
+                    Exception root = exception is AggregateException aggregate && aggregate.InnerException != null ? aggregate.InnerException : exception;
+                    if (running) lastError = root is TimeoutException ? "timed out (no answer)" : (root.Message ?? string.Empty).Replace("\0", string.Empty).Trim();
                 }
                 finally
                 {

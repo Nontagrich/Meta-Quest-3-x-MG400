@@ -22,7 +22,11 @@ import threading
 import time
 from datetime import datetime
 
-HARD_SPEED_CAP = 30          # percent; the driver itself refuses more
+HARD_SPEED_CAP = 30          # percent; orders / CLI: the driver refuses more unless a caller passes a higher cap
+ABSOLUTE_SPEED_CAP = 100     # percent; the driver's outer limit. Callers pass their own lower cap: maintenance live
+                              # teleop passes maintenance.LIVE_SPEED_CAP (80), setup / goto HARD_SPEED_CAP (30); only
+                              # order picking (gem_picker.ORDER_SPEED_CAP, with slow zones + capped acceleration)
+                              # may reach 100
 
 MODE_NAMES = {               # RobotMode() values as documented for the Dobot V3 TCP/IP protocol
     1: "initialising", 2: "brake released", 3: "power off / not enabled", 4: "disabled",
@@ -312,10 +316,21 @@ class MG400:
         self.dash_cmd(f"Tool({int(tool)})")
         self.user, self.tool = int(user), int(tool)
 
-    def set_speed(self, percent: int) -> None:
-        if not 1 <= percent <= HARD_SPEED_CAP:
-            raise MG400Error(f"speed {percent} % refused (allowed 1..{HARD_SPEED_CAP} %)")
+    def set_speed(self, percent: int, cap: int = HARD_SPEED_CAP) -> None:
+        cap = min(int(cap), ABSOLUTE_SPEED_CAP)
+        if not 1 <= percent <= cap:
+            raise MG400Error(f"speed {percent} % refused (allowed 1..{cap} %)")
         self.dash_cmd(f"SpeedFactor({int(percent)})")
+
+    def set_cp(self, ratio: int) -> bool:
+        """CP(ratio): continuous-path blending between queued moves. Optional on some firmware: a refusal is
+        logged and reported (False), not fatal - queued moves then simply stop briefly between segments."""
+        try:
+            self.dash_cmd(f"CP({int(ratio)})")
+            return True
+        except RobotError as exc:
+            log.warning("CP refused (continuing without blending): %s", exc)
+            return False
 
     def set_acc(self, percent: int) -> bool:
         """AccJ/AccL are optional on some firmware: a refusal is logged and reported, not fatal."""
@@ -344,15 +359,39 @@ class MG400:
                              f"expected {MODE_IDLE} (enabled, idle)")
         self._start_pose = self.get_pose()
 
-    def mov_j(self, x: float, y: float, z: float, r: float) -> None:
+    def mov_j(self, x: float, y: float, z: float, r: float) -> str:
         self._before_move()
         self.motion_sent = True
-        self.motion_cmd(f"MovJ({x:.2f},{y:.2f},{z:.2f},{r:.2f}{self._frame_args()})")
+        return self.motion_cmd(f"MovJ({x:.2f},{y:.2f},{z:.2f},{r:.2f}{self._frame_args()})")
 
-    def mov_l(self, x: float, y: float, z: float, r: float) -> None:
+    def joint_mov_j(self, j1: float, j2: float, j3: float, j4: float) -> str:
+        """JointMovJ(J1,J2,J3,J4): joint-space move to exactly these joint angles (the taught values)."""
         self._before_move()
         self.motion_sent = True
-        self.motion_cmd(f"MovL({x:.2f},{y:.2f},{z:.2f},{r:.2f}{self._frame_args()})")
+        return self.motion_cmd(f"JointMovJ({j1:.2f},{j2:.2f},{j3:.2f},{j4:.2f})")
+
+    def mov_l(self, x: float, y: float, z: float, r: float) -> str:
+        """Returns the raw motion-port reply (callers that don't need it can ignore the return value)."""
+        self._before_move()
+        self.motion_sent = True
+        return self.motion_cmd(f"MovL({x:.2f},{y:.2f},{z:.2f},{r:.2f}{self._frame_args()})")
+
+    def mov_l_queued(self, x: float, y: float, z: float, r: float) -> str:
+        """MovL WITHOUT the idle check: the MG400 queues motion commands, so this may be sent while the arm is still
+        running toward an earlier one (teleop streaming). The caller (robot_server's follow loop) must keep the
+        queue short and must verify that motion actually starts. Still refuses after an abort (E-STOP)."""
+        if self.abort.is_set():
+            raise Aborted("stopped (E-STOP): no further move is sent")
+        self.motion_sent = True
+        return self.motion_cmd(f"MovL({x:.2f},{y:.2f},{z:.2f},{r:.2f}{self._frame_args()})")
+
+    def mov_j_queued(self, x: float, y: float, z: float, r: float) -> str:
+        """MovJ WITHOUT the idle check, for a CP-blended chain of order travel moves: sent while the previous travel
+        move is still running. The caller waits for the last move of the chain. Still refuses after an abort."""
+        if self.abort.is_set():
+            raise Aborted("stopped (E-STOP): no further move is sent")
+        self.motion_sent = True
+        return self.motion_cmd(f"MovJ({x:.2f},{y:.2f},{z:.2f},{r:.2f}{self._frame_args()})")
 
     def wait_until_arrived(self, target, tol_mm: float = 1.0, tol_deg: float = 1.0, timeout: float = 60.0,
                            start_timeout: float = START_TIMEOUT_S, poll: float | None = None):
@@ -412,6 +451,21 @@ class MG400:
     def set_do(self, index: int, on: bool) -> None:
         self.dash_cmd(f"DOExecute({int(index)},{1 if on else 0})")
         self.do_state[int(index)] = 1 if on else 0
+
+    def inverse_solution(self, x: float, y: float, z: float, r: float, user: int, tool: int) -> tuple:
+        """Dashboard InverseSolution(x,y,z,r,User,Tool): joint angles if the controller can reach the pose. Raises
+        RobotError when it refuses (unreachable, or the command is not supported by this firmware). No motion."""
+        payload = self.dash_cmd(f"InverseSolution({x:.4f},{y:.4f},{z:.4f},{r:.4f},{user},{tool})")
+        return tuple(numbers(payload))
+
+    def get_do(self, index: int) -> int | None:
+        """Read an output back with GetDO(index). None when the firmware does not support it (refused / no value)."""
+        try:
+            values = numbers(self.dash_cmd(f"GetDO({int(index)})"))
+        except RobotError as exc:
+            log.warning("GetDO not supported (no read-back): %s", exc)
+            return None
+        return int(values[0]) if values else None
 
     # -- stopping ---------------------------------------------------------------------------------------------
     def _confirm_stopped(self, seconds: float) -> bool:

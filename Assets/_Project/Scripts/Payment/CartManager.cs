@@ -18,9 +18,13 @@ namespace GemStore.Payment
 
         [SerializeField] private List<JewelryConfig> items = new List<JewelryConfig>();
         private readonly List<GemData> gemList = new List<GemData>();
+        private GiftWrapOptions gift = new GiftWrapOptions();
 
         /// <summary>Raised after the cart contents change (add, remove, clear).</summary>
         public event Action OnCartChanged;
+
+        /// <summary>Raised after the gift-wrap choice changes (toggle, box style, ribbon, message).</summary>
+        public event Action OnGiftChanged;
 
         /// <summary>Raised when the cart is locked or unlocked.</summary>
         public event Action OnLockChanged;
@@ -80,12 +84,12 @@ namespace GemStore.Payment
 
         public int Count => items.Count;
 
-        /// <summary>Sum of the TotalPrice of every piece (gem + setting).</summary>
+        /// <summary>Sum of the TotalPrice of every piece (gem + setting) plus the gift-wrap price, if chosen.</summary>
         public int TotalPrice
         {
             get
             {
-                int total = 0;
+                int total = gift.GiftPrice;
                 foreach (JewelryConfig config in items)
                 {
                     total += config.TotalPrice;
@@ -93,6 +97,56 @@ namespace GemStore.Payment
 
                 return total;
             }
+        }
+
+        /// <summary>The current gift-wrap choice for the order. Never null; <c>enabled</c> is false by default.</summary>
+        public GiftWrapOptions Gift => gift;
+
+        /// <summary>Turns gift wrap on/off for the order. No-op while locked.</summary>
+        public void SetGiftEnabled(bool enabled)
+        {
+            if (IsLocked || gift.enabled == enabled)
+            {
+                return;
+            }
+
+            gift.enabled = enabled;
+            OnGiftChanged?.Invoke();
+            OnCartChanged?.Invoke(); // the total changed
+        }
+
+        public void SetGiftBoxStyle(GiftBoxStyle style)
+        {
+            if (IsLocked || gift.boxStyle == style)
+            {
+                return;
+            }
+
+            gift.boxStyle = style;
+            OnGiftChanged?.Invoke();
+            OnCartChanged?.Invoke(); // the total changed (box price)
+        }
+
+        public void SetGiftRibbon(GiftRibbonColor ribbon)
+        {
+            if (IsLocked || gift.ribbon == ribbon)
+            {
+                return;
+            }
+
+            gift.ribbon = ribbon;
+            OnGiftChanged?.Invoke();
+        }
+
+        public void SetGiftMessage(GiftMessage message)
+        {
+            if (IsLocked || gift.message == message)
+            {
+                return;
+            }
+
+            gift.message = message;
+            OnGiftChanged?.Invoke();
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -165,6 +219,11 @@ namespace GemStore.Payment
                 return false;
             }
 
+            if (StockManager.HasInstance && StockManager.Instance.IsSold(config.gem))
+            {
+                return false; // sold gem: the real item is gone, never sellable again
+            }
+
             int index = IndexOf(config.gem);
             if (index >= 0)
             {
@@ -205,12 +264,21 @@ namespace GemStore.Payment
 
         public void Clear()
         {
-            if (IsLocked || items.Count == 0)
+            if (IsLocked)
+            {
+                return;
+            }
+
+            bool hadGift = gift.enabled;
+            gift = new GiftWrapOptions(); // each order starts without gift wrap
+
+            if (items.Count == 0 && !hadGift)
             {
                 return;
             }
 
             items.Clear();
+            OnGiftChanged?.Invoke();
             OnCartChanged?.Invoke();
         }
     }

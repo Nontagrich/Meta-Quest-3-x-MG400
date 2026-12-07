@@ -35,3 +35,10 @@ sysinfo.txt
 __pycache__/
 *.pyc
 /External/**/logs/
+
+# Digital Twin tool dependencies (reinstall with npm install in RobotControl/DigitalTwin/tools)
+node_modules/
+
+# Device / local logs and Claude Code local settings
+/quest_log.txt
+.claude/settings.local.json

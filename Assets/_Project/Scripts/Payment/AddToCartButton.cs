@@ -23,7 +23,8 @@ namespace GemStore.Payment
             Ready,
             Added,
             InCart,
-            Update // the gem is in the cart with another setting or metal: pressing replaces it
+            Update, // the gem is in the cart with another setting or metal: pressing replaces it
+            SoldOut // the real gem is gone; can never be bought again
         }
 
         [Header("References")]
@@ -63,6 +64,8 @@ namespace GemStore.Payment
         {
             CartManager.Instance.OnCartChanged += Refresh;
             CartManager.Instance.OnLockChanged += Refresh;
+            StockManager.Instance.OnGemSold += OnGemSold;
+            StockManager.Instance.OnReset += Refresh;
             Refresh();
         }
 
@@ -74,7 +77,18 @@ namespace GemStore.Payment
                 CartManager.Instance.OnLockChanged -= Refresh;
             }
 
+            if (StockManager.HasInstance)
+            {
+                StockManager.Instance.OnGemSold -= OnGemSold;
+                StockManager.Instance.OnReset -= Refresh;
+            }
+
             flashRoutine = null;
+        }
+
+        private void OnGemSold(GemData gem)
+        {
+            Refresh();
         }
 
         /// <summary>Sets the gem this button adds. Cancels any "Added" flash from the previous gem.</summary>
@@ -107,6 +121,12 @@ namespace GemStore.Payment
             if (config == null || config.gem == null)
             {
                 Apply(ButtonState.NoGem);
+                return;
+            }
+
+            if (StockManager.HasInstance && StockManager.Instance.IsSold(config.gem))
+            {
+                Apply(ButtonState.SoldOut);
                 return;
             }
 
@@ -167,7 +187,12 @@ namespace GemStore.Payment
                     SetColors(addedColor, darkText);
                     break;
                 case ButtonState.InCart:
-                    label.text = "In Cart";
+                    label.text = "Already in cart";
+                    label.margin = Vector4.zero;
+                    SetColors(inCartColor, lightText);
+                    break;
+                case ButtonState.SoldOut:
+                    label.text = "This item is sold out";
                     label.margin = Vector4.zero;
                     SetColors(inCartColor, lightText);
                     break;

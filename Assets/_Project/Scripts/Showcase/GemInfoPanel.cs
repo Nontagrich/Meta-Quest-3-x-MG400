@@ -12,7 +12,7 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 namespace GemStore.Showcase
 {
     /// <summary>
-    /// The single shared info panel (World Space canvas). It appears beside the held gem and its jewelry preview (on the user's right,
+    /// The single shared info panel (World Space canvas). It appears beside the held gem (on the user's right,
     /// or the left when the right would be behind the user), follows it smoothly and faces the user around the Y axis.
     /// After release it lingers so a button can still be pressed, never hides while a ray / poke is on it, and hides at once when the
     /// gem is back in its slot (nothing on the panel), another gem is grabbed, the payment starts or ✕ is pressed.
@@ -31,12 +31,10 @@ namespace GemStore.Showcase
         [SerializeField] private TMP_Text nameLabel;
         [SerializeField] private TMP_Text priceLabel;
         [SerializeField] private AddToCartButton addButton;
-        [SerializeField, Tooltip("Setting / metal selector and live price line. Optional: without it the panel shows only the gem price.")]
-        private GemStore.Customize.GemCustomizePanel customize;
         [SerializeField, Tooltip("Small ✕ button that closes the panel.")] private Button closeButton;
 
         [Header("Placement")]
-        [SerializeField, Min(0f), Tooltip("Gap between the edge of the gem + jewelry bounds and the panel edge, metres.")]
+        [SerializeField, Min(0f), Tooltip("Gap between the edge of the gem bounds and the panel edge, metres.")]
         private float margin = 0.08f;
         [SerializeField, Min(0f), Tooltip("The side is only used if the panel centre is at least this far in front of the eyes, metres (not beside / behind the user).")]
         private float minForward = 0.05f;
@@ -114,7 +112,7 @@ namespace GemStore.Showcase
         /// <summary>For tests: replaces the interactor hover check.</summary>
         public System.Func<bool> HoverOverride { get; set; }
 
-        /// <summary>Combined world bounds of the shown gem and its jewelry preview (the last ones used for placement).</summary>
+        /// <summary>World bounds of the shown gem (the last one used for placement).</summary>
         public Bounds PieceBounds { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -217,14 +215,7 @@ namespace GemStore.Showcase
             GemData data = gem.Data;
             nameLabel.text = data.DisplayName;
             priceLabel.text = PriceFormatter.Format(data.Price, priceLabel.font);
-            if (customize != null)
-            {
-                customize.Bind(gem); // sets the price line and the Add to Cart button for the chosen setting
-            }
-            else
-            {
-                addButton.SetGem(data);
-            }
+            addButton.SetGem(data);
 
             if (canvas.worldCamera == null)
             {
@@ -402,7 +393,7 @@ namespace GemStore.Showcase
             targetRenderers.Clear();
             if (target != null)
             {
-                target.GetComponentsInChildren(true, targetRenderers); // gem + JewelryPreview setting (ring / pendant with chain)
+                target.GetComponentsInChildren(true, targetRenderers); // the gem's renderers
             }
         }
 

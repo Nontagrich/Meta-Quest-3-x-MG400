@@ -118,7 +118,11 @@ namespace GemStore.Network
             order.lastSentTime = Time.unscaledTime;
             if (link.SendRaw(order.json))
             {
-                Debug.Log($"[Robot] Order {order.orderId} sent (try {order.attempts}/{maxAttempts}).");
+                Debug.Log($"[Robot] order sent: {order.json} (try {order.attempts}/{maxAttempts}, {link.Host}:{link.Port})");
+            }
+            else
+            {
+                Debug.LogWarning($"[Robot] order send failed: {order.orderId}: the link to {link.Host}:{link.Port} dropped while sending; retried on reconnect.");
             }
         }
 
@@ -126,9 +130,13 @@ namespace GemStore.Network
         {
             pending.Add(new PendingOrder { orderId = order.orderId, json = BuildJson(order) });
             Save();
-            if (link == null || !link.IsConnected)
+            if (link == null)
             {
-                Debug.LogWarning($"[Robot] Order {order.orderId} is queued: the robot is not connected yet.");
+                Debug.LogWarning($"[Robot] order send failed: {order.orderId}: no RobotLink in the app; queued until one exists.");
+            }
+            else if (!link.IsConnected)
+            {
+                Debug.LogWarning($"[Robot] order send failed: {order.orderId}: not connected to {link.Host}:{link.Port}; queued, sent on connect.");
             }
         }
 
@@ -207,7 +215,18 @@ namespace GemStore.Network
                   .Append("\"}");
             }
 
-            sb.Append("]}");
+            sb.Append(']');
+
+            // Optional gift fields (logged by robot_server.py, no effect on the motion); a plain order is unchanged.
+            if (order.giftWrap)
+            {
+                sb.Append(",\"giftWrap\":true,\"boxStyle\":\"").Append(Escape(order.giftBoxStyle))
+                  .Append("\",\"ribbonColor\":\"").Append(Escape(order.giftRibbon))
+                  .Append("\",\"message\":\"").Append(Escape(order.giftMessage))
+                  .Append("\",\"giftPrice\":").Append(order.giftPrice.ToString(CultureInfo.InvariantCulture));
+            }
+
+            sb.Append('}');
             return sb.ToString();
         }
 

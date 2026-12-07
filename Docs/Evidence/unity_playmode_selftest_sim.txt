@@ -1,0 +1,102 @@
+robot: robot_server.py --sim on 127.0.0.1:15055
+step Connect (connect)
+OK   a saved hand (Right) skips the question and goes straight to MOVE TO START
+OK   "Change hand" brings the question back
+---- Left hand ----
+OK   step 3: MOVE TO START comes right after the hand, hand = Left
+OK   the server sent maintenance.start_pose (-135.5, 333.3, 160.0)
+OK   MOVE TO START: the arm does not move until the button is pressed
+OK   E-STOP on MOVE TO START -> back to MOVE TO START (got MoveToStart)
+OK   link drop before control -> Connect -> back to MOVE TO START after the reconnect (got MoveToStart)
+OK   Skip is NOT offered when the arm is not at the start pose (pose (-135.5, 333.3, 100.0))
+OK   Skip is refused while the arm is not at the start pose
+OK   Move to start: progress shown (Moving)
+OK   Move to start: Arrived (state Arrived, reply 'move_to_start_done: x=-135.5 y=333.3 z=160 r=-5.97 at_start=True')
+OK   Arrived only after move_to_start_done and a fresh pose check
+OK   the server reports at_start=True (got 'move_to_start_done: x=-135.5 y=333.3 z=160 r=-5.97 at_start=True')
+OK   Move to start: at the start pose (-135.5, 333.3, 160.0) (got (-135.5, 333.3, 160.0) r -5.97)
+OK   Move to start: the arm went straight up before moving sideways
+OK   Move to start: the arm never descended on the way up
+OK   Arrived does not advance by itself (Start control is a button)
+OK   back on MOVE TO START with the arm at the start pose: Skip is offered
+OK   Skip goes straight to real-time control
+OK   Start control -> real-time control
+OK   entering control does not move the arm
+OK   Left hand: pressing the REAL device's triggerPressed sends grip and toggles SuctionOn
+OK   Left hand: pressing the REAL device's gripPressed also sends grip and toggles SuctionOn
+OK   Left hand: pressing the REAL device's primaryButton starts the follow
+   input: action enabled pressed=True controls=3; xr device none; override False; gate down=True; status 'Following your hand. Release X to stop.'
+OK   Left hand: holding the REAL primaryButton keeps following for 1.5 s (did not drop after one frame)
+OK   Left hand: the real-primaryButton hold actually moved the target (got 0, 26, 0)
+OK   Left hand: releasing the REAL device's primaryButton stops the follow
+OK   a press that started over a panel (UI click) does not start the follow
+OK   step 5: Following while the button is held
+OK   hand 50 mm left -> robot -50 mm Y (got 0, -50, 0)
+OK   the panel's last reply reflects the teleop_state the fake robot sent back (got 'teleop_state: following=True clamped=False')
+OK   releasing the button stops the follow
+OK   with the button released the arm ignores the hand
+OK   pressing again re-anchors instead of jumping
+OK   suction starts OFF
+OK   step 6: trigger toggles the suction ON
+OK   the panel's last reply reflects the grip_state the fake robot sent back (got 'grip_state: on=True')
+OK   step 7: a second press inside the 2 s dead time is ignored
+OK   following again before the tracking test
+OK   lost controller tracking stops the arm after 0.5 s
+OK   E-STOP stops the arm
+OK   after E-STOP + Reset the flow is back at MOVE TO START (got MoveToStart)
+OK   after Reset the still-held button does not move the arm
+OK   Skip is NOT offered when the arm is not at the start pose (pose (-135.9, 309.6, 160.0))
+OK   Skip is refused while the arm is not at the start pose
+OK   Move to start: progress shown (Moving)
+OK   Move to start: Arrived (state Arrived, reply 'move_to_start_done: x=-135.5 y=333.3 z=160 r=-5.97 at_start=True')
+OK   Arrived only after move_to_start_done and a fresh pose check
+OK   the server reports at_start=True (got 'move_to_start_done: x=-135.5 y=333.3 z=160 r=-5.97 at_start=True')
+OK   Move to start: at the start pose (-135.5, 333.3, 160.0) (got (-135.5, 333.3, 160.0) r -5.97)
+OK   Move to start: the arm went straight up before moving sideways
+OK   Move to start: the arm never descended on the way up
+OK   Arrived does not advance by itself (Start control is a button)
+OK   after Move to start + Start control, pressing X follows again
+---- Right hand ----
+OK   step 3: MOVE TO START comes right after the hand, hand = Right
+OK   the server sent maintenance.start_pose (-135.5, 333.3, 160.0)
+OK   MOVE TO START: the arm does not move until the button is pressed
+   the arm is already at the start pose: using Skip
+OK   Skip works when the arm is already at the start pose
+OK   Start control -> real-time control
+OK   entering control does not move the arm
+OK   Right hand: pressing the REAL device's triggerPressed sends grip and toggles SuctionOn
+OK   Right hand: pressing the REAL device's gripPressed also sends grip and toggles SuctionOn
+OK   Right hand: pressing the REAL device's primaryButton starts the follow
+   input: action enabled pressed=True controls=3; xr device none; override False; gate down=True; status 'Following your hand. Release A to stop.'
+OK   Right hand: holding the REAL primaryButton keeps following for 1.5 s (did not drop after one frame)
+OK   Right hand: the real-primaryButton hold actually moved the target (got 0, 26, 0)
+OK   Right hand: releasing the REAL device's primaryButton stops the follow
+OK   a press that started over a panel (UI click) does not start the follow
+OK   step 5: Following while the button is held
+OK   hand 50 mm left -> robot -50 mm Y (got 0, -50, 0)
+OK   the panel's last reply reflects the teleop_state the fake robot sent back (got 'teleop_state: following=True clamped=False')
+OK   releasing the button stops the follow
+OK   with the button released the arm ignores the hand
+OK   pressing again re-anchors instead of jumping
+OK   suction starts OFF
+OK   step 6: trigger toggles the suction ON
+OK   the panel's last reply reflects the grip_state the fake robot sent back (got 'grip_state: on=True')
+OK   step 7: a second press inside the 2 s dead time is ignored
+OK   following again before the tracking test
+OK   lost controller tracking stops the arm after 0.5 s
+OK   E-STOP stops the arm
+OK   after E-STOP + Reset the flow is back at MOVE TO START (got MoveToStart)
+OK   after Reset the still-held button does not move the arm
+OK   Skip is NOT offered when the arm is not at the start pose (pose (-135.9, 309.6, 160.0))
+OK   Skip is refused while the arm is not at the start pose
+OK   Move to start: progress shown (Moving)
+OK   Move to start: Arrived (state Arrived, reply 'move_to_start_done: x=-135.5 y=333.3 z=160 r=-5.97 at_start=True')
+OK   Arrived only after move_to_start_done and a fresh pose check
+OK   the server reports at_start=True (got 'move_to_start_done: x=-135.5 y=333.3 z=160 r=-5.97 at_start=True')
+OK   Move to start: at the start pose (-135.5, 333.3, 160.0) (got (-135.5, 333.3, 160.0) r -5.97)
+OK   Move to start: the arm went straight up before moving sideways
+OK   Move to start: the arm never descended on the way up
+OK   Arrived does not advance by itself (Start control is a button)
+OK   after Move to start + Start control, pressing A follows again
+OK   the chosen hand is remembered (PlayerPrefs = Right)
+DONE - all checks passed

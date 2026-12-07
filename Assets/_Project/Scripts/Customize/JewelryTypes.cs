@@ -55,23 +55,10 @@ namespace GemStore.Customize
         {
         }
 
-        public JewelryConfig(GemData gem, SettingType setting, MetalType metal, SettingCatalog catalog)
-        {
-            this.gem = gem;
-            this.setting = setting;
-            this.metal = metal;
-            Recalculate(catalog);
-        }
-
+        /// <summary>Always a loose gem: there is no setting / metal choice (the jewelry customization feature was removed).</summary>
         public static JewelryConfig LooseGem(GemData gem)
         {
             return new JewelryConfig { gem = gem, setting = SettingType.LooseGem, metal = MetalType.Silver, totalPrice = gem != null ? gem.Price : 0 };
-        }
-
-        public void Recalculate(SettingCatalog catalog)
-        {
-            settingPrice = catalog != null ? catalog.GetSettingPrice(setting, metal) : 0;
-            totalPrice = (gem != null ? gem.Price : 0) + settingPrice;
         }
     }
 
